@@ -630,7 +630,9 @@ def test_hotes_locaux_et_hote_supplementaire(monkeypatch, agent):
     async def fabrique(settings, on_trace):
         yield agent
 
-    app = _create_app(_settings(monkeypatch), fabrique, extra_hosts=["mon-serveur"])
+    def neuve():  # un serveur démarré une fois : le lifespan ferme la base à l'arrêt
+        return _create_app(_settings(monkeypatch), fabrique, extra_hosts=["mon-serveur"])
+
     for hote, attendu in (
         ("http://127.0.0.1:8000", 200),
         ("http://localhost:8000", 200),
@@ -638,9 +640,9 @@ def test_hotes_locaux_et_hote_supplementaire(monkeypatch, agent):
         ("http://mon-serveur", 200),
         ("http://evil.example", 400),
     ):
-        with TestClient(app, base_url=hote) as c:
+        with TestClient(neuve(), base_url=hote) as c:
             assert c.get("/").status_code == attendu, hote
-    with TestClient(app, base_url="http://127.0.0.1:8000") as c:
+    with TestClient(neuve(), base_url="http://127.0.0.1:8000") as c:
         r = c.post(
             "/api/chat",
             json={"question": "q", "conversation_id": SID},

@@ -286,3 +286,14 @@ def test_la_barre_latérale_devient_un_tiroir_sur_mobile():
 def test_aucune_icone_ni_police_externe_ajoutee():
     html = (STATIC / "index.html").read_text(encoding="utf-8")
     assert not re.findall(r"https?://(?!www\.w3\.org/2000/svg)", html)
+
+
+def test_les_conversations_sont_sur_un_volume_docker_et_hors_du_depot():
+    from tests.test_docker import _lire, _services
+
+    compose = _lire("docker-compose.yml")
+    assert "web:/app/data/web" in _services(compose)["web"]
+    assert re.search(r"^volumes:\n(?:  \w+:\n)*  web:", compose, re.MULTILINE)
+    assert "mkdir -p /app/data/index /app/data/web" in _lire("Dockerfile")
+    assert "data/web/" in (ROOT / ".gitignore").read_text()
+    assert "data/web" in (ROOT / ".dockerignore").read_text()

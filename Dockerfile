@@ -16,7 +16,7 @@ COPY corpus ./corpus
 RUN uv sync --frozen --no-dev \
     && python -m mcp_server.seed_orders \
     && useradd --create-home app \
-    && mkdir -p /app/data/index \
+    && mkdir -p /app/data/index /app/data/web \
     && chown -R app /app/data
 USER app
 

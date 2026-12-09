@@ -4,7 +4,6 @@ import asyncio
 import json
 import logging
 import re
-from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from pathlib import Path
@@ -17,7 +16,7 @@ from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse
+from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -27,20 +26,20 @@ from src.config import Settings
 from src.logging_setup import request_context
 from src.rag.errors import RagError
 from src.web.markdown import parse as parse_markdown
+from src.web.store import ConversationIntrouvable, LimiteAtteinte, Store
 
 log = logging.getLogger("web")
 
 STATIC = Path(__file__).parent / "static"
 MAX_QUESTION_CHARS = 2000
-MAX_SESSIONS = 50
-MAX_MESSAGES_PAR_SESSION = 20  # 10 tours : chaque tour rejoue l'historique au modèle
+MAX_MESSAGES_PAR_SESSION = 20  # 10 tours rejoués à l'agent : chaque tour coûte des jetons
 MAX_CORPS_OCTETS = 32 * 1024  # 2 000 caractères, même échappés en \uXXXX
 MAX_ATTENTE = 5  # requêtes en cours ou en file (le tour actif compte), au-delà : 429
 DELAI_TOUR_S = 180.0
 HOTES_AUTORISES = ("127.0.0.1", "localhost", "[::1]")
 MESSAGE_OUTIL = "L'outil a échoué (détail dans les journaux du serveur)."
 MESSAGE_FOURNISSEUR = "Le modèle n'a pas pu répondre : réessayez dans un instant."
-_SESSION_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
+_ID_CONVERSATION = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 
 # Tout vient de ce serveur : aucune ressource externe, aucun script ni style en ligne.
 CSP = (
@@ -107,6 +106,14 @@ def _sources(trace: list[ToolTrace]) -> list[dict[str, str]]:
     return list(vues.values())
 
 
+def _refus_origine(request: Request) -> JSONResponse | None:
+    """Une page d'un autre site ne doit pas pouvoir agir ; l'Origin doit être celui du serveur."""
+    origine = request.headers.get("origin")
+    if origine is not None and urlsplit(origine).netloc != request.headers.get("host"):
+        return _erreur("Origine refusée.", 403)
+    return None
+
+
 def _message_public(exc: Exception) -> str:
     """Les erreurs du fournisseur (corps, identifiants, crédit) restent dans les logs."""
     if isinstance(exc.__cause__, openai.OpenAIError):
@@ -148,47 +155,55 @@ def create_app(
         from src.agent.__main__ import build_agent
 
         agent_factory = build_agent
-    historiques: OrderedDict[str, list[dict[str, Any]]] = OrderedDict()
+    store = Store(settings.web_db_path)
     verrou = asyncio.Lock()  # un seul agent partagé : une question à la fois
     attente = [0]  # requêtes en cours ou en file
 
     @asynccontextmanager
     async def lifespan(app: Starlette):
         # La trace de chaque tour est lue dans le résultat : pas de rappel global.
-        async with agent_factory(settings, lambda trace: None) as agent:
-            app.state.agent = agent
-            yield
+        try:
+            async with agent_factory(settings, lambda trace: None) as agent:
+                app.state.agent = agent
+                yield
+        finally:
+            store.close()
 
     async def accueil(request: Request) -> FileResponse:
         return FileResponse(STATIC / "index.html", media_type="text/html")
 
     async def chat(request: Request) -> JSONResponse:
-        origine = request.headers.get("origin")
-        if origine is not None and urlsplit(origine).netloc != request.headers.get("host"):
-            return _erreur("Origine refusée.", 403)
+        if refus := _refus_origine(request):
+            return refus
         try:
             corps = await _lire_json(request)
         except _Refus as refus:
             return _erreur(refus.message, refus.statut)
         if not isinstance(corps, dict):
             return _erreur("Un objet JSON est attendu.", 422)
-        question, session = corps.get("question"), corps.get("session_id")
+        question, cid = corps.get("question"), corps.get("conversation_id")
         if not isinstance(question, str) or not question.strip():
             return _erreur("La question est obligatoire.", 422)
         if len(question) > MAX_QUESTION_CHARS:
             return _erreur(f"La question dépasse {MAX_QUESTION_CHARS} caractères.", 422)
-        if not isinstance(session, str) or not _SESSION_ID.fullmatch(session):
-            return _erreur("Identifiant de session invalide.", 422)
+        if not isinstance(cid, str) or not _ID_CONVERSATION.fullmatch(cid):
+            return _erreur("Identifiant de conversation invalide.", 422)
 
         if attente[0] >= MAX_ATTENTE:
             return _erreur("Trop de questions en attente : réessayez dans un instant.", 429)
         attente[0] += 1
         try:
             async with verrou:
-                # L'historique ne vient jamais du client : il serait falsifiable.
                 if await request.is_disconnected():
                     return _erreur("Requête abandonnée.", 499)
-                historique = historiques.get(session)
+                try:
+                    # Refuser avant de payer l'agent si une borne de stockage est atteinte.
+                    await asyncio.to_thread(store.verifier, cid)
+                except LimiteAtteinte as limite:
+                    return _erreur(str(limite), 409)
+                existait = await asyncio.to_thread(store.exists, cid)
+                # L'historique vient de la base, jamais du client : il serait falsifiable.
+                historique = await asyncio.to_thread(store.history, cid, MAX_MESSAGES_PAR_SESSION)
                 try:
                     with request_context():
                         resultat = await asyncio.wait_for(
@@ -207,25 +222,81 @@ def create_app(
                 except Exception:
                     log.exception("erreur inattendue pendant le traitement d'une question")
                     return _erreur("Erreur interne : réessayez.", 500)
-                historiques[session] = resultat.messages[-MAX_MESSAGES_PAR_SESSION:]
-                historiques.move_to_end(session)
-                while len(historiques) > MAX_SESSIONS:
-                    historiques.popitem(last=False)
+                sources, trace = _sources(resultat.trace), _trace_publique(resultat.trace)
+                try:
+                    titre = await asyncio.to_thread(
+                        store.add_turn,
+                        cid,
+                        question,
+                        resultat.answer,
+                        sources,
+                        trace,
+                        creer=not existait,
+                    )
+                except ConversationIntrouvable:
+                    return _erreur("La conversation a été supprimée pendant le traitement.", 404)
+                except LimiteAtteinte as limite:
+                    return _erreur(str(limite), 409)
+                except Exception:
+                    log.exception("échec de l'enregistrement de la conversation")
+                    return _erreur("Erreur interne : réessayez.", 500)
         finally:
             attente[0] -= 1
         return JSONResponse(
             {
+                "conversation_id": cid,
+                "title": titre,
                 "answer": resultat.answer,
                 "blocks": await asyncio.to_thread(parse_markdown, resultat.answer),
-                "sources": _sources(resultat.trace),
-                "trace": _trace_publique(resultat.trace),
+                "sources": sources,
+                "trace": trace,
             }
         )
 
-    return Starlette(
+    def _id_valide(request: Request) -> str | None:
+        cid = request.path_params["cid"]
+        return cid if _ID_CONVERSATION.fullmatch(cid) else None
+
+    async def liste(request: Request) -> JSONResponse:
+        return JSONResponse(await asyncio.to_thread(store.list))
+
+    async def conversation(request: Request) -> Response:
+        cid = _id_valide(request)
+        if cid is None:
+            return _erreur("Identifiant de conversation invalide.", 422)
+        if request.method != "GET":
+            if refus := _refus_origine(request):
+                return refus
+        if request.method == "DELETE":
+            if not await asyncio.to_thread(store.delete, cid):
+                return _erreur("Conversation introuvable.", 404)
+            return Response(status_code=204)
+        if request.method == "PATCH":
+            try:
+                corps = await _lire_json(request)
+            except _Refus as refus:
+                return _erreur(refus.message, refus.statut)
+            titre = corps.get("title") if isinstance(corps, dict) else None
+            if not isinstance(titre, str) or not titre.strip():
+                return _erreur("Le titre est obligatoire.", 422)
+            if not await asyncio.to_thread(store.rename, cid, titre):
+                return _erreur("Conversation introuvable.", 404)
+            conv = await asyncio.to_thread(store.get, cid)
+            return JSONResponse({"id": cid, "title": conv["title"]})
+        conv = await asyncio.to_thread(store.get, cid)
+        if conv is None:
+            return _erreur("Conversation introuvable.", 404)
+        for m in conv["messages"]:
+            if m["role"] == "assistant":
+                m["blocks"] = parse_markdown(m["content"])
+        return JSONResponse(conv)
+
+    app = Starlette(
         routes=[
             Route("/", accueil),
             Route("/api/chat", chat, methods=["POST"]),
+            Route("/api/conversations", liste, methods=["GET"]),
+            Route("/api/conversations/{cid}", conversation, methods=["GET", "PATCH", "DELETE"]),
             Mount("/static", StaticFiles(directory=STATIC), name="static"),
         ],
         middleware=[
@@ -234,3 +305,5 @@ def create_app(
         ],
         lifespan=lifespan,
     )
+    app.state.store = store
+    return app

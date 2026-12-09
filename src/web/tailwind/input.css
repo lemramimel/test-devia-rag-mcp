@@ -81,6 +81,18 @@
   .scroll-discret:hover {
     scrollbar-color: hsl(var(--muted-foreground) / 0.5) transparent;
   }
+  /* Barre latérale : tiroir sur mobile, colonne repliable sur grand écran. */
+  .barre[data-ouverte="true"] {
+    transform: none;
+  }
+  .barre[data-ouverte="false"] {
+    visibility: hidden;
+  }
+  @media (min-width: 768px) {
+    .barre[data-ouverte="false"] {
+      display: none;
+    }
+  }
   summary {
     list-style: none;
   }
@@ -115,6 +127,28 @@
   }
   .badge-destructive {
     @apply border-transparent bg-destructive text-destructive-foreground;
+  }
+  .conv-item {
+    @apply flex items-center gap-1 rounded-md hover:bg-accent;
+  }
+  .conv-item[aria-current="true"] {
+    @apply bg-accent;
+  }
+  .conv-titre {
+    @apply min-w-0 flex-1 truncate rounded-md px-2 py-2 text-left text-sm focus-visible:outline-none
+      focus-visible:ring-2 focus-visible:ring-ring;
+  }
+  .conv-action {
+    @apply inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground
+      hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2
+      focus-visible:ring-ring md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100;
+  }
+  .conv-item:focus-within .conv-action {
+    @apply md:opacity-100;
+  }
+  .conv-titre-edition {
+    @apply h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm
+      focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring;
   }
   .textarea {
     @apply flex max-h-40 min-h-11 w-full resize-none rounded-md border border-input bg-background

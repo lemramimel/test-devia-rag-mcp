@@ -9,6 +9,7 @@ from src.web.store import (
     MAX_MESSAGE_CHARS,
     MAX_MESSAGES_PAR_CONVERSATION,
     MAX_TITRE_CHARS,
+    ConversationIntrouvable,
     LimiteAtteinte,
     Store,
 )

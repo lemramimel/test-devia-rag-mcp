@@ -10,6 +10,7 @@ __pycache__
 *.pyc
 data/index
 data/orders.db
+data/web
 _bmad
 _bmad-output
 .agents

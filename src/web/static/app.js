@@ -22,27 +22,29 @@ appliquerTheme(themeInitial());
 
 // Tout texte venu du serveur (réponse du modèle, extraits du corpus, arguments d'outils)
 // est non fiable : il n'entre dans la page que par textContent, jamais comme HTML.
-function identifiantSession() {
-  let id = null;
+const CLE_CONVERSATION = "transalpes-conversation";
+const CLE_BARRE = "transalpes-barre";
+
+function lire(cle) {
   try {
-    id = sessionStorage.getItem("transalpes-session");
+    return localStorage.getItem(cle);
   } catch (e) {
-    id = null;
+    return null;
   }
-  if (!id) {
-    if (window.crypto && crypto.randomUUID) {
-      id = crypto.randomUUID();
-    } else {
-      const octets = crypto.getRandomValues(new Uint8Array(16));
-      id = Array.from(octets, (b) => b.toString(16).padStart(2, "0")).join("");
-    }
-    try {
-      sessionStorage.setItem("transalpes-session", id);
-    } catch (e) {
-      /* stockage indisponible : la session vit le temps de la page */
-    }
+}
+
+function ecrire(cle, valeur) {
+  try {
+    localStorage.setItem(cle, valeur);
+  } catch (e) {
+    /* préférence non mémorisée */
   }
-  return id;
+}
+
+function nouvelIdentifiant() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+  const octets = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(octets, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -52,7 +54,15 @@ document.addEventListener("DOMContentLoaded", () => {
   const formulaire = document.getElementById("formulaire");
   const champ = document.getElementById("question");
   const bouton = document.getElementById("envoyer");
-  const session = identifiantSession();
+  const barre = document.getElementById("barre");
+  const fondBarre = document.getElementById("fond-barre");
+  const basculeBarre = document.getElementById("bascule-barre");
+  const boutonNouvelle = document.getElementById("nouvelle");
+  const liste = document.getElementById("liste");
+  const listeVide = document.getElementById("liste-vide");
+  const listeErreur = document.getElementById("liste-erreur");
+  const grandEcran = window.matchMedia("(min-width: 768px)");
+  let courante = lire(CLE_CONVERSATION) || nouvelIdentifiant();
   let enCours = false;
 
   document.getElementById("theme").addEventListener("click", () => {
@@ -227,7 +237,9 @@ document.addEventListener("DOMContentLoaded", () => {
     bouton.disabled = true;
     champ.value = "";
     ajusterHauteur();
+    boutonNouvelle.disabled = true;
     for (const b of document.querySelectorAll(".suggestion")) b.disabled = true;
+    const idEnvoi = courante;
     accueil.remove();
     ajouterUtilisateur(question);
     const attente = cloner("tpl-attente");
@@ -237,7 +249,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const reponse = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: question, session_id: session }),
+        body: JSON.stringify({ question: question, conversation_id: idEnvoi }),
       });
       let donnees = null;
       try {
@@ -251,6 +263,8 @@ document.addEventListener("DOMContentLoaded", () => {
         restaurer(question);
       } else {
         ajouterReponse(donnees);
+        ecrire(CLE_CONVERSATION, idEnvoi);
+        chargerListe();
       }
     } catch (e) {
       attente.remove();
@@ -259,9 +273,222 @@ document.addEventListener("DOMContentLoaded", () => {
     } finally {
       enCours = false;
       bouton.disabled = false;
+      boutonNouvelle.disabled = false;
+      for (const b of document.querySelectorAll(".suggestion")) b.disabled = false;
       champ.focus();
     }
   }
+
+  // --- Conversations (stockées côté serveur) -----------------------------------------------
+
+  async function api(methode, url, corps) {
+    const options = { method: methode, headers: {} };
+    if (corps !== undefined) {
+      options.headers["Content-Type"] = "application/json";
+      options.body = JSON.stringify(corps);
+    }
+    const reponse = await fetch(url, options);
+    let donnees = null;
+    if (reponse.status !== 204) {
+      try {
+        donnees = await reponse.json();
+      } catch (e) {
+        donnees = null;
+      }
+    }
+    return { ok: reponse.ok, statut: reponse.status, donnees: donnees };
+  }
+
+  function messageListe(texte) {
+    listeErreur.textContent = texte || "";
+    listeErreur.classList.toggle("hidden", !texte);
+  }
+
+  function afficherAccueil() {
+    messages.replaceChildren(accueil);
+    defilement.scrollTop = 0;
+  }
+
+  function rendreConversation(conv) {
+    messages.replaceChildren();
+    for (const m of conv.messages) {
+      if (m.role === "user") {
+        ajouterUtilisateur(m.content);
+      } else {
+        ajouterReponse({
+          answer: m.content,
+          blocks: m.blocks,
+          sources: m.sources || [],
+          trace: m.trace || [],
+        });
+      }
+    }
+    if (conv.messages.length === 0) afficherAccueil();
+  }
+
+  function marquerCourante() {
+    for (const li of liste.children) {
+      if (li.dataset.id === courante) li.setAttribute("aria-current", "true");
+      else li.removeAttribute("aria-current");
+    }
+  }
+
+  function fermerTiroir() {
+    if (!grandEcran.matches) appliquerBarre(false);
+  }
+
+  async function ouvrir(id) {
+    if (enCours) return;
+    const r = await api("GET", "/api/conversations/" + encodeURIComponent(id));
+    if (!r.ok) {
+      messageListe((r.donnees && r.donnees.error) || "Conversation introuvable.");
+      await chargerListe();
+      return;
+    }
+    messageListe("");
+    courante = id;
+    ecrire(CLE_CONVERSATION, id);
+    rendreConversation(r.donnees);
+    marquerCourante();
+    fermerTiroir();
+  }
+
+  function nouvelle() {
+    if (enCours) return;
+    courante = nouvelIdentifiant();
+    ecrire(CLE_CONVERSATION, courante);
+    afficherAccueil();
+    marquerCourante();
+    fermerTiroir();
+    champ.focus();
+  }
+
+  function editerTitre(li, conv) {
+    const bouton = li.querySelector('[data-action="ouvrir"]');
+    const champTitre = document.createElement("input");
+    champTitre.type = "text";
+    champTitre.className = "conv-titre-edition";
+    champTitre.maxLength = 80;
+    champTitre.value = conv.title;
+    champTitre.setAttribute("aria-label", "Nouveau titre");
+    bouton.replaceWith(champTitre);
+    champTitre.focus();
+    champTitre.select();
+    let termine = false;
+    async function finir(valider) {
+      if (termine) return;
+      termine = true;
+      const titre = champTitre.value.trim();
+      if (valider && titre && titre !== conv.title) {
+        const r = await api("PATCH", "/api/conversations/" + encodeURIComponent(conv.id), {
+          title: titre,
+        });
+        if (!r.ok) messageListe((r.donnees && r.donnees.error) || "Renommage impossible.");
+      }
+      chargerListe();
+    }
+    champTitre.addEventListener("keydown", (evt) => {
+      if (evt.key === "Enter") finir(true);
+      if (evt.key === "Escape") finir(false);
+    });
+    champTitre.addEventListener("blur", () => finir(true));
+  }
+
+  function confirmerSuppression(bouton, conv) {
+    if (bouton.dataset.confirmer === "oui") {
+      supprimer(conv);
+      return;
+    }
+    bouton.dataset.confirmer = "oui";
+    bouton.setAttribute("aria-label", "Confirmer la suppression");
+    bouton.classList.add("text-destructive");
+    setTimeout(() => {
+      delete bouton.dataset.confirmer;
+      bouton.setAttribute("aria-label", "Supprimer la conversation");
+      bouton.classList.remove("text-destructive");
+    }, 3000);
+  }
+
+  async function supprimer(conv) {
+    const r = await api("DELETE", "/api/conversations/" + encodeURIComponent(conv.id));
+    if (!r.ok && r.statut !== 404) {
+      messageListe((r.donnees && r.donnees.error) || "Suppression impossible.");
+      return;
+    }
+    messageListe("");
+    if (conv.id === courante) nouvelle();
+    chargerListe();
+  }
+
+  function creerElement(conv) {
+    const li = cloner("tpl-conversation");
+    li.dataset.id = conv.id;
+    li.querySelector('[data-action="ouvrir"]').textContent = conv.title;
+    li.querySelector('[data-action="ouvrir"]').title = conv.title;
+    li.querySelector('[data-action="ouvrir"]').addEventListener("click", () => ouvrir(conv.id));
+    li.querySelector('[data-action="renommer"]').addEventListener("click", () =>
+      editerTitre(li, conv)
+    );
+    const suppr = li.querySelector('[data-action="supprimer"]');
+    suppr.addEventListener("click", () => confirmerSuppression(suppr, conv));
+    return li;
+  }
+
+  async function chargerListe() {
+    let r;
+    try {
+      r = await api("GET", "/api/conversations");
+    } catch (e) {
+      messageListe("Serveur injoignable.");
+      return null;
+    }
+    if (!r.ok || !Array.isArray(r.donnees)) {
+      messageListe((r.donnees && r.donnees.error) || "Liste indisponible.");
+      return null;
+    }
+    liste.replaceChildren(...r.donnees.map(creerElement));
+    listeVide.classList.toggle("hidden", r.donnees.length > 0);
+    marquerCourante();
+    return r.donnees;
+  }
+
+  // --- Barre latérale : tiroir sur mobile, repliable sur grand écran --------------------------
+
+  function appliquerBarre(ouverte) {
+    barre.dataset.ouverte = ouverte ? "true" : "false";
+    basculeBarre.setAttribute("aria-expanded", ouverte ? "true" : "false");
+    fondBarre.classList.toggle("hidden", !(ouverte && !grandEcran.matches));
+    if (grandEcran.matches) ecrire(CLE_BARRE, ouverte ? "ouverte" : "fermee");
+  }
+
+  function barreOuverte() {
+    return barre.dataset.ouverte === "true";
+  }
+
+  basculeBarre.addEventListener("click", () => appliquerBarre(!barreOuverte()));
+  fondBarre.addEventListener("click", () => appliquerBarre(false));
+  document.addEventListener("keydown", (evt) => {
+    if (evt.key === "Escape" && !grandEcran.matches && barreOuverte()) {
+      appliquerBarre(false);
+      basculeBarre.focus();
+    }
+  });
+  grandEcran.addEventListener("change", () => {
+    appliquerBarre(grandEcran.matches ? lire(CLE_BARRE) !== "fermee" : false);
+  });
+  boutonNouvelle.addEventListener("click", nouvelle);
+
+  async function demarrer() {
+    appliquerBarre(grandEcran.matches ? lire(CLE_BARRE) !== "fermee" : false);
+    const conversations = await chargerListe();
+    if (conversations && conversations.some((c) => c.id === courante)) {
+      await ouvrir(courante);
+    } else {
+      courante = nouvelIdentifiant();
+      ecrire(CLE_CONVERSATION, courante);
+    }
+  }
+  demarrer();
 
   formulaire.addEventListener("submit", (evt) => {
     evt.preventDefault();

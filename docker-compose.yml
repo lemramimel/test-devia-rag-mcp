@@ -41,6 +41,7 @@ services:
         required: false
     volumes:
       - index:/app/data/index
+      - web:/app/data/web
 
   mcp:
     build: .
@@ -51,3 +52,4 @@ services:
 
 volumes:
   index:
+  web:
