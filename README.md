@@ -348,7 +348,8 @@ routage, et lit les sources dans les résultats réussis de `rechercher_corpus` 
 
 - **Apparence** : variables et composants (bouton, badge, zone de texte) au style shadcn/ui, base
   zinc, reprises du projet usi (apparence seulement, pas son code React). Tailwind 3.4.17 est compilé par
-  son exécutable autonome (vérifier son empreinte publiée), sans Node : `src/web/static/style.css` est commité ; pour le régénérer,
+  son exécutable autonome (SHA-256 publié sur sa page de version :
+  `7d24f7fa191d2193b78cd5f5a42a6093e14409521908529f42d80b11fde1f1d4` pour `tailwindcss-linux-x64`), sans Node : `src/web/static/style.css` est commité ; pour le régénérer,
   depuis `src/web/tailwind` : `tailwindcss -c tailwind.config.js -i input.css -o ../static/style.css --minify`.
   Police Inter (variable, licence OFL) et icônes Lucide (SVG en ligne, licence ISC) sont embarquées :
   aucune ressource externe.
@@ -359,14 +360,18 @@ routage, et lit les sources dans les résultats réussis de `rechercher_corpus` 
   sont remplacées par un message fixe (le détail reste dans les logs). `POST /api/chat` exige
   `Content-Type: application/json`, refuse un `Origin` étranger et un en-tête `Host` hors
   `127.0.0.1`, `localhost` ou `--allowed-host` (contre les requêtes venues d'un autre site ouvert
-  dans le navigateur et le DNS rebinding) ; corps limité à 16 Ko, question à 2 000 caractères.
+  dans le navigateur et le DNS rebinding) ; corps limité à 32 Ko, question à 2 000 caractères.
 - **Sessions** : l'historique d'une conversation est gardé en mémoire côté serveur, par identifiant
   d'onglet (50 conversations au plus, 10 tours chacune, les plus anciennes sont oubliées) ; il n'est jamais fourni par
   le client.
 
-Limites : sans authentification, pensé pour un usage local (ne pas l'exposer sur un réseau) ; les
-questions sont traitées une à la fois (un agent partagé, 5 en attente au plus, puis réponse 429 ; un
-tour dure 180 s au plus) ; réponse affichée d'un bloc, sans
+Limites : sans authentification, pensé pour un usage local (ne pas l'exposer sur un réseau ; un autre
+nom d'hôte, par exemple derrière un proxy, demande `--allowed-host`, sinon « Invalid host header ») ;
+le message de démarrage « sans authentification » apparaît aussi sous Docker, où la publication reste
+locale ; les
+questions sont traitées une à la fois (un agent partagé ; 5 requêtes au plus en cours ou en file, puis réponse 429 ; un
+tour est abandonné après 180 s, mais ses threads d'appel au modèle peuvent finir en arrière-plan : le
+message 504 demande de patienter) ; réponse affichée d'un bloc, sans
 streaming ; l'index Qdrant embarqué n'admet qu'un processus : la CLI et le serveur web ne se lancent
 pas en même temps. Le rendu visuel a été vérifié à la main (clair, sombre, mobile), pas par un test
 automatique : les tests lisent le code de la page (aucun `innerHTML`, aucune ressource externe,

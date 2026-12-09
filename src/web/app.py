@@ -33,10 +33,11 @@ STATIC = Path(__file__).parent / "static"
 MAX_QUESTION_CHARS = 2000
 MAX_SESSIONS = 50
 MAX_MESSAGES_PAR_SESSION = 20  # 10 tours : chaque tour rejoue l'historique au modèle
-MAX_CORPS_OCTETS = 16 * 1024
-MAX_ATTENTE = 5  # requêtes en attente du verrou, au-delà : 429
+MAX_CORPS_OCTETS = 32 * 1024  # 2 000 caractères, même échappés en \uXXXX
+MAX_ATTENTE = 5  # requêtes en cours ou en file (le tour actif compte), au-delà : 429
 DELAI_TOUR_S = 180.0
-HOTES_AUTORISES = ("127.0.0.1", "localhost", "[::1]", "testserver")
+HOTES_AUTORISES = ("127.0.0.1", "localhost", "[::1]")
+MESSAGE_OUTIL = "L'outil a échoué (détail dans les journaux du serveur)."
 MESSAGE_FOURNISSEUR = "Le modèle n'a pas pu répondre : réessayez dans un instant."
 _SESSION_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 
@@ -74,7 +75,8 @@ def _trace_publique(trace: list[ToolTrace]) -> list[dict[str, Any]]:
             "arguments": t.arguments,
             "duration_ms": round(t.duration_s * 1000),
             "ok": t.ok,
-            "error": t.error,
+            # Le détail d'un échec d'outil peut citer le fournisseur : il reste dans les logs.
+            "error": None if t.ok else MESSAGE_OUTIL,
         }
         for t in trace
     ]
@@ -125,7 +127,7 @@ async def _lire_json(request: Request) -> Any:
             raise _Refus("Requête trop volumineuse.", 413)
     try:
         return json.loads(corps)
-    except ValueError:
+    except (ValueError, RecursionError):
         raise _Refus("Le corps doit être du JSON.", 400) from None
 
 
@@ -139,6 +141,7 @@ def create_app(
     settings: Settings,
     agent_factory: AgentFactory | None = None,
     extra_hosts: Sequence[str] = (),
+    delai_tour_s: float = DELAI_TOUR_S,
 ) -> Starlette:
     if agent_factory is None:
         from src.agent.__main__ import build_agent
@@ -182,15 +185,21 @@ def create_app(
         try:
             async with verrou:
                 # L'historique ne vient jamais du client : il serait falsifiable.
+                if await request.is_disconnected():
+                    return _erreur("Requête abandonnée.", 499)
                 historique = historiques.get(session)
                 try:
                     with request_context():
                         resultat = await asyncio.wait_for(
                             request.app.state.agent.run(question, history=historique),
-                            timeout=DELAI_TOUR_S,
+                            timeout=delai_tour_s,
                         )
                 except TimeoutError:
-                    return _erreur("L'agent n'a pas répondu à temps : réessayez.", 504)
+                    return _erreur(
+                        f"L'agent n'a pas répondu en {delai_tour_s:g} s ; la question peut encore "
+                        "être en cours de traitement : patientez avant de réessayer.",
+                        504,
+                    )
                 except (AgentError, RagError) as exc:
                     log.warning("échec de l'agent : %s", exc)
                     return _erreur(_message_public(exc), 502)

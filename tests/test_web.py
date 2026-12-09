@@ -11,7 +11,14 @@ from starlette.testclient import TestClient
 from src.agent.loop import AgentError, AgentResult, ToolTrace
 from src.config import load_settings
 from src.rag.errors import RagError
-from src.web.app import MAX_QUESTION_CHARS, MAX_SESSIONS, create_app
+from src.web.app import MAX_QUESTION_CHARS, MAX_SESSIONS
+from src.web.app import create_app as _create_app
+
+
+def create_app(settings, fabrique=None, **kw):
+    """L'hôte de test fait partie des hôtes autorisés ici seulement, jamais par défaut."""
+    return _create_app(settings, fabrique, extra_hosts=["testserver"], **kw)
+
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "src" / "web" / "static"
@@ -190,8 +197,9 @@ def test_la_trace_donne_outil_arguments_et_duree(client, agent):
         "ok": True,
         "error": None,
     }
-    assert trace[1]["ok"] is False and trace[1]["error"] == "délai dépassé"
-    assert "SECRET" not in json.dumps(trace)
+    # Le détail d'un échec d'outil (« délai dépassé ») reste dans les logs : message fixe.
+    assert trace[1]["ok"] is False and trace[1]["error"]
+    assert "délai dépassé" not in json.dumps(trace) and "SECRET" not in json.dumps(trace)
 
 
 def test_les_sources_viennent_du_rag_sans_doublon(client, agent):
@@ -482,7 +490,7 @@ def test_le_script_evite_d_autres_voies_d_injection(interdit):
 # Classes sans règle CSS : points d'accroche du script, ou composants définis par une autre classe.
 _ACCROCHES = {
     "message", "bulle", "texte", "sources", "trace", "trace-resume", "trace-titre", "trace-liste",
-    "chevron", "icon-sun", "icon-moon", "suggestion", "sr-only",
+    "chevron", "icon-sun", "icon-moon", "suggestion",
 }  # fmt: skip
 
 
@@ -500,7 +508,11 @@ def test_chaque_classe_utilisee_a_une_regle_dans_le_css_compile():
     for valeur in re.findall(r"(?:className\s*=|classList\.add\()\s*([^;)]*)", js):
         for chaine in re.findall(r'"([^"]*)"', valeur):
             utilisees.update(chaine.split())
-    manquantes = sorted(c for c in utilisees - _ACCROCHES if "." + _echapper_css(c) not in css)
+    manquantes = sorted(
+        c
+        for c in utilisees - _ACCROCHES
+        if not re.search(r"\." + re.escape(_echapper_css(c)) + r"(?![\w\\-])", css)
+    )
     assert manquantes == [], f"recompiler le CSS (voir README) : {manquantes}"
 
 
@@ -595,3 +607,176 @@ def test_avertissement_si_l_hote_n_est_pas_local(monkeypatch, capsys):
     assert "sans authentification" in capsys.readouterr().err
     main([], env_file=None, serve=lambda *a, **k: None)
     assert capsys.readouterr().err == ""
+
+
+# --- Seconde relecture ---------------------------------------------------------------------
+
+
+def test_trace_sans_detail_du_fournisseur(client, agent):
+    agent.reponses = [
+        AgentResult(
+            answer="x",
+            trace=[
+                ToolTrace(
+                    "rechercher_corpus",
+                    {},
+                    0.1,
+                    False,
+                    error="402 req_SECRET https://openrouter.ai",
+                )
+            ],
+        )
+    ]
+    r = poster(client)
+    assert "req_SECRET" not in r.text and "openrouter.ai" not in r.text
+    assert r.json()["trace"][0]["error"]
+
+
+def test_json_trop_imbrique_donne_400_pas_500(client, agent):
+    r = _poster_brut(client, "[" * 30_000)
+    assert r.status_code == 400 and agent.appels == []
+
+
+def test_testserver_n_est_pas_un_hote_autorise_par_defaut(monkeypatch):
+    app = _create_app(_settings(monkeypatch))
+    c = TestClient(app, base_url="http://testserver")  # sans lifespan : seul l'hôte compte
+    assert c.get("/").status_code == 400
+
+
+def test_hotes_locaux_et_hote_supplementaire(monkeypatch, agent):
+    @asynccontextmanager
+    async def fabrique(settings, on_trace):
+        yield agent
+
+    app = _create_app(_settings(monkeypatch), fabrique, extra_hosts=["mon-serveur"])
+    for hote, attendu in (
+        ("http://127.0.0.1:8000", 200),
+        ("http://localhost:8000", 200),
+        ("http://[::1]:8000", 200),
+        ("http://mon-serveur", 200),
+        ("http://evil.example", 400),
+    ):
+        with TestClient(app, base_url=hote) as c:
+            assert c.get("/").status_code == attendu, hote
+    with TestClient(app, base_url="http://127.0.0.1:8000") as c:
+        r = c.post(
+            "/api/chat",
+            json={"question": "q", "session_id": SID},
+            headers={"origin": "http://127.0.0.1:8000"},
+        )
+        assert r.status_code == 200
+
+
+def test_delai_du_tour_depasse_donne_504_et_libere_la_file(monkeypatch):
+    import asyncio
+
+    class Bloque:
+        def __init__(self):
+            self.n = 0
+
+        async def run(self, question, history=None):
+            self.n += 1
+            if self.n == 1:
+                await asyncio.sleep(5)
+            return AgentResult(answer="ok")
+
+    @asynccontextmanager
+    async def fabrique(settings, on_trace):
+        yield Bloque()
+
+    with TestClient(create_app(_settings(monkeypatch), fabrique, delai_tour_s=0.05)) as c:
+        premiere = poster(c)
+        assert premiere.status_code == 504 and "patientez" in premiere.json()["error"]
+        assert poster(c).status_code == 200  # la file et le verrou sont libérés
+
+
+def test_la_file_est_liberee_apres_une_erreur_et_un_refus_429(monkeypatch):
+    import asyncio
+
+    import httpx
+
+    from src.web.app import MAX_ATTENTE
+
+    class Capricieux:
+        async def run(self, question, history=None):
+            await asyncio.sleep(0.02)
+            if question == "boom":
+                raise AgentError("panne")
+            return AgentResult(answer="ok")
+
+    @asynccontextmanager
+    async def fabrique(settings, on_trace):
+        yield Capricieux()
+
+    app = create_app(_settings(monkeypatch), fabrique)
+
+    async def scenario():
+        async with fabrique(None, None) as agent:
+            app.state.agent = agent
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as c:
+                lot = [
+                    c.post(
+                        "/api/chat", json={"question": "boom", "session_id": f"sess-{i:04d}-xxxx"}
+                    )
+                    for i in range(MAX_ATTENTE + 2)
+                ]
+                await asyncio.gather(*lot)
+                # Après erreurs et refus, toute la capacité est de nouveau disponible.
+                suite = [
+                    c.post("/api/chat", json={"question": "q", "session_id": f"suit-{i:04d}-xxxx"})
+                    for i in range(MAX_ATTENTE)
+                ]
+                return [r.status_code for r in await asyncio.gather(*suite)]
+
+    assert asyncio.run(scenario()) == [200] * MAX_ATTENTE
+
+
+def test_requete_abandonnee_par_le_client_n_appelle_pas_l_agent(monkeypatch, agent):
+    import asyncio
+
+    @asynccontextmanager
+    async def fabrique(settings, on_trace):
+        yield agent
+
+    app = create_app(_settings(monkeypatch), fabrique)
+    corps = json.dumps({"question": "q", "session_id": SID}).encode()
+    messages = [
+        {"type": "http.request", "body": corps, "more_body": False},
+        {"type": "http.disconnect"},
+    ]
+    envoyes: list[dict] = []
+
+    async def receive():
+        if messages:
+            return messages.pop(0)
+        await asyncio.sleep(10)
+
+    async def send(message):
+        envoyes.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": "POST",
+        "path": "/api/chat",
+        "raw_path": b"/api/chat",
+        "query_string": b"",
+        "headers": [
+            (b"host", b"testserver"),
+            (b"content-type", b"application/json"),
+            (b"content-length", str(len(corps)).encode()),
+        ],
+        "scheme": "http",
+        "server": ("testserver", 80),
+        "client": ("127.0.0.1", 1234),
+        "app": app,
+    }
+
+    async def scenario():
+        app.state.agent = agent
+        await app.router.__call__(scope, receive, send)
+
+    asyncio.run(asyncio.wait_for(scenario(), 5))
+    assert agent.appels == []
