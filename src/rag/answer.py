@@ -86,11 +86,22 @@ class _SortieInvalide(Exception):
 
 
 class RagAnswerer:
-    def __init__(self, retriever: Retriever, llm: Any, model: str, threshold: float, top_k: int):
+    def __init__(
+        self,
+        retriever: Retriever,
+        llm: Any,
+        model: str,
+        threshold: float,
+        top_k: int,
+        max_tokens: int = 2000,
+    ):
         if not 0.0 <= threshold <= 1.0:  # refuse aussi NaN
             raise ValueError("le seuil doit être compris entre 0 et 1")
         if top_k < 1:
             raise ValueError("top_k doit être positif")
+        if max_tokens < 1:
+            raise ValueError("max_tokens doit être positif")
+        self._max_tokens = max_tokens
         self._retriever = retriever
         self._llm = llm
         self._model = model
@@ -137,8 +148,16 @@ class RagAnswerer:
     def _appeler(self, messages: list[dict[str, str]]) -> str | None:
         try:
             reponse = self._llm.chat.completions.create(
-                model=self._model, messages=messages, temperature=0
+                model=self._model,
+                messages=messages,
+                temperature=0,
+                max_tokens=self._max_tokens,
             )
+            if getattr(reponse.choices[0], "finish_reason", None) == "length":
+                raise RagError(
+                    f"{self._model} : réponse tronquée à {self._max_tokens} jetons "
+                    "(augmenter MAX_TOKENS)"
+                )
             return reponse.choices[0].message.content
         except openai.OpenAIError as exc:
             raise RagError(f"{self._model} : {exc}") from exc

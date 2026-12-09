@@ -79,9 +79,13 @@ class Agent:
         on_trace: Callable[[ToolTrace], None] | None = None,
         tool_timeout_s: float = 30.0,
         llm_timeout_s: float = 60.0,
+        max_tokens: int = 2000,
     ):
         if max_steps < 1 or max_result_chars < 1:
             raise ValueError("max_steps et max_result_chars doivent être positifs")
+        if max_tokens < 1:
+            raise ValueError("max_tokens doit être positif")
+        self._max_tokens = max_tokens
         for nom, valeur in (("tool_timeout_s", tool_timeout_s), ("llm_timeout_s", llm_timeout_s)):
             if not 0 < valeur < float("inf"):  # refuse aussi NaN
                 raise ValueError(f"{nom} doit être un nombre de secondes strictement positif")
@@ -184,10 +188,16 @@ class Agent:
                     messages=messages,
                     tools=self._specs or None,
                     temperature=0,
+                    max_tokens=self._max_tokens,
                     timeout=self._llm_timeout_s,
                 ),
                 timeout=self._llm_timeout_s,
             )
+            if getattr(reponse.choices[0], "finish_reason", None) == "length":
+                raise AgentError(
+                    f"{self._model} : réponse tronquée à {self._max_tokens} jetons "
+                    "(augmenter MAX_TOKENS)"
+                )
             return reponse.choices[0].message
         except TimeoutError as exc:
             # Le thread de l'appel n'est pas interrompu : seule l'attente l'est.
