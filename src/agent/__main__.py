@@ -49,10 +49,15 @@ async def build_agent(
             settings.openrouter_model,
             settings.retrieval_threshold,
             settings.retrieval_top_k,
+            settings.max_tokens,
         )
         async with McpToolset.stdio() as mcp:
             yield Agent(
-                client, settings.openrouter_model, [RagTool(answerer), mcp], on_trace=on_trace
+                client,
+                settings.openrouter_model,
+                [RagTool(answerer), mcp],
+                on_trace=on_trace,
+                max_tokens=settings.max_tokens,
             )
 
 

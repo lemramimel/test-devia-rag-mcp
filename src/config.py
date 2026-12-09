@@ -15,6 +15,8 @@ class Settings(BaseSettings):
 
     openrouter_api_key: SecretStr
     openrouter_model: str = Field("anthropic/claude-sonnet-5.5", min_length=1)
+    # Plafond de sortie : OpenRouter réserve le coût maximal et répond 402 si le solde est trop bas.
+    max_tokens: int = Field(2000, gt=0)
     embedding_model: str = Field("qwen/qwen3-embedding-8b", min_length=1)
     # Utilisé seulement si le modèle principal échoue lors de la création de l'index.
     embedding_fallback_model: str = "intfloat/multilingual-e5-large"

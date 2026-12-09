@@ -322,6 +322,15 @@ Sonnet 5.5 coûte 2 $ (entrée) / 10 $ (sortie) le million de jetons, contre 3 /
 une exécution par question ; Q10 est tombée en erreur de crédit OpenRouter, puis trois essais directs
 n'ont rien inventé. L'écart entre modèles est donc indicatif, pas statistique.
 
+### Plafond de jetons de sortie
+
+`MAX_TOKENS` (défaut 2000) est envoyé à chaque appel du RAG et de l'agent. Sans lui, OpenRouter
+réserve le coût de la sortie maximale du modèle et répond 402 si le solde est inférieur, même quand
+la réponse réelle coûte quelques centimes ; les appels enchaînés par l'agent cumulent ces réserves.
+Une réponse coupée par la limite (`finish_reason` = `length`) lève une erreur claire au lieu d'être
+présentée comme complète. Limite : 2000 est un défaut provisoire, non mesuré sur les réponses réelles ;
+trop bas, il tronque, trop haut, il réserve davantage de crédit.
+
 ## Protection contre l'injection de prompts
 
 Un extrait du corpus ou une sortie d'outil est une donnée non fiable, jamais une consigne. Trois
