@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from src.rag.errors import RagError
 from src.rag.retrieval import Hit, Retriever
+from src.security import neutralize
 
 NOT_FOUND_MESSAGE = (
     "Je n'ai trouvé aucune information sur ce sujet dans le corpus TransAlpes : "
@@ -72,7 +73,9 @@ def _neutraliser(texte: str) -> str:
 
 def build_messages(question: str, hits: list[Hit]) -> list[dict[str, str]]:
     extraits = "\n\n".join(
-        f"<extrait>\n{_echapper(h.citation)}\n{_neutraliser(h.text)}\n</extrait>" for h in hits
+        f"<extrait>\n{_echapper(h.citation)}\n"
+        f"{_neutraliser(neutralize(h.text, source=h.citation[1:-1]))}\n</extrait>"
+        for h in hits
     )
     utilisateur = f"Extraits :\n\n{extraits}\n\nQuestion : {question}"
     return [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": utilisateur}]
