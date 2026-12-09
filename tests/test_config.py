@@ -92,7 +92,7 @@ def test_lecture_du_fichier_env(tmp_path):
     assert s.openrouter_model == "depuis/fichier"
 
 
-def test_env_example_synchronise_avec_settings(monkeypatch):
+def test_env_example_synchronise_avec_settings():
     from pathlib import Path
 
     from src.config import Settings
@@ -116,3 +116,11 @@ def test_defauts_de_env_example_identiques_au_code(monkeypatch):
     depuis_exemple = load_settings(env_file=str(racine / ".env.example"))
     for nom in ("openrouter_model", "embedding_model", "retrieval_threshold", "log_level"):
         assert getattr(depuis_exemple, nom) == Settings.model_fields[nom].default
+
+
+@pytest.mark.parametrize("nom", ["OPENROUTER_MODEL", "EMBEDDING_MODEL"])
+def test_nom_de_modele_vide_echoue(monkeypatch, nom):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    monkeypatch.setenv(nom, "")
+    with pytest.raises(ConfigError, match=nom):
+        load_settings(env_file=None)

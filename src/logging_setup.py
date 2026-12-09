@@ -43,6 +43,8 @@ class JsonFormatter(logging.Formatter):
         for cle, valeur in record.__dict__.items():
             if cle not in _STANDARD:
                 data[f"extra_{cle}" if cle in data else cle] = valeur
+        if record.stack_info:
+            data["stack"] = record.stack_info
         if record.exc_info:
             data["exception"] = self.formatException(record.exc_info)
         return json.dumps(data, ensure_ascii=False, default=str)

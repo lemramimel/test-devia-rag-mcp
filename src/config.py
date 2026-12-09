@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import SecretStr, ValidationError, field_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,8 +14,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore")
 
     openrouter_api_key: SecretStr
-    openrouter_model: str = "anthropic/claude-sonnet-4.5"
-    embedding_model: str = "openai/text-embedding-3-small"
+    openrouter_model: str = Field("anthropic/claude-sonnet-4.5", min_length=1)
+    embedding_model: str = Field("openai/text-embedding-3-small", min_length=1)
     # Similarité minimale (0 à 1, plus haut = plus proche) ; 0 désactive le seuil.
     retrieval_threshold: float = 0.35
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
