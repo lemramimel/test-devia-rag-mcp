@@ -61,7 +61,8 @@ def load_sections(path: Path | str) -> list[Section]:
         ".docx": _docx,
         ".pdf": _pdf,
     }[suffixe]
-    nettoyer = str.strip if suffixe == ".md" else _nettoyer  # le Markdown reste tel quel
+    # Le Markdown garde sa mise en forme ; seuls les caractères invisibles en sont retirés.
+    nettoyer = (lambda t: _sans_invisibles(t).strip()) if suffixe == ".md" else _nettoyer
     try:
         brutes = lecteur(path.stem, donnees)
     except DocumentError:
@@ -76,16 +77,26 @@ def load_sections(path: Path | str) -> list[Section]:
 
 # --- Outils communs ---------------------------------------------------------------------------
 
-# Contrôles, puis caractères sans largeur ou de direction (invisibles, ils servent à tromper).
-_CONTROLES = re.compile(
-    "[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]"
+# Sauts de ligne « exotiques » : ils séparent des mots, on ne les supprime pas.
+_SAUTS_EXOTIQUES = re.compile("[\x0b\x0c\x85\u2028\u2029]")
+_CONTROLES = re.compile("[\x00-\x08\x0e-\x1f\x7f]")
+# Caractères sans rendu ou de direction : invisibles pour un lecteur, utiles pour tromper
+# (caractères « balises » U+E00xx qui encodent de l'ASCII invisible, sélecteurs de variation, etc.).
+_INVISIBLES = re.compile(
+    "[\u00ad\u034f\u061c\u115f\u1160\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064"
+    "\u2066-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\U000e0000-\U000e007f\U000e0100-\U000e01ef]"
 )
 _BLANCS_FINAUX = re.compile(r"[ \t]+$", re.MULTILINE)
 _SAUTS = re.compile(r"\n{3,}")
 
 
+def _sans_invisibles(texte: str) -> str:
+    return _INVISIBLES.sub("", texte)
+
+
 def _nettoyer(texte: str) -> str:
-    texte = _CONTROLES.sub("", texte.replace("\r\n", "\n").replace("\r", "\n"))
+    texte = _SAUTS_EXOTIQUES.sub("\n", texte.replace("\r\n", "\n").replace("\r", "\n"))
+    texte = _CONTROLES.sub("", _sans_invisibles(texte))
     return _SAUTS.sub("\n\n", _BLANCS_FINAUX.sub("", texte)).strip()
 
 
@@ -177,38 +188,104 @@ _IGNORES = frozenset(
 )
 _BLOCS = frozenset(
     {"p", "div", "section", "article", "main", "aside", "header", "footer", "nav", "ul", "ol",
-     "dl", "dt", "dd", "blockquote", "pre", "figure", "figcaption", "address", "form", "body"}
+     "dl", "dt", "dd", "blockquote", "pre", "figure", "figcaption", "address", "form", "body",
+     "caption", "details", "summary", "select", "option", "optgroup"}
 )  # fmt: skip
 _TITRES = {f"h{i}": i for i in range(1, 7)}
-_CACHE = re.compile(
-    r"display\s*:\s*none|visibility\s*:\s*hidden"
-    r"|font-size\s*:\s*0(?:px|pt|em|rem|%)?\s*(?:;|!|$)"
-    r"|opacity\s*:\s*0(?:\.0+)?\s*(?:;|!|$)"
-    r"|(?:left|top|text-indent|margin-left)\s*:\s*-\d{3,}"
-    r"|height\s*:\s*0(?:px)?\s*;[^\"]*overflow\s*:\s*hidden",
-    re.IGNORECASE,
-)
-_FERME_P = _BLOCS | frozenset({"table", "li", "ul", "ol", *(f"h{i}" for i in range(1, 7))})
+_FERME_P = _BLOCS | frozenset({"table", "li", *(f"h{i}" for i in range(1, 7))})
 _BLANCS = re.compile(r"\s+")
+_NOMBRE = re.compile(r"^(-?(?:\d+\.?\d*|\.\d+))\s*([a-z%]*)$")
+_CLIP_NUL = re.compile(r"rect\(\s*0(?:px)?[\s,]+0(?:px)?[\s,]+0(?:px)?[\s,]+0(?:px)?\s*\)")
+_DEBORDEMENTS_MAX = 5000  # balises ignorées au-delà de la profondeur maximale, avant de refuser
+
+
+def _declarations(style: str) -> dict[str, str]:
+    declarations = {}
+    for morceau in style.split(";"):
+        nom, _, valeur = morceau.partition(":")
+        if valeur.strip():
+            declarations[nom.strip().lower()] = valeur.lower().replace("!important", "").strip()
+    return declarations
+
+
+def _mesure(valeur: str | None) -> tuple[float, str] | None:
+    trouve = _NOMBRE.match((valeur or "").strip())
+    return (float(trouve.group(1)), trouve.group(2)) if trouve else None
+
+
+def _taille_de_police_nulle(declarations: dict[str, str]) -> bool:
+    mesure = _mesure(declarations.get("font-size"))
+    if mesure is None:
+        return False
+    nombre, unite = mesure
+    return (
+        nombre <= 0
+        or (unite in ("px", "pt") and nombre < 2)
+        or (unite in ("em", "rem") and nombre < 0.1)
+        or (unite == "%" and nombre < 10)
+    )
+
+
+def _style_masquant(declarations: dict[str, str]) -> bool:
+    """Style qui retire l'élément (et ses enfants) de ce que voit un lecteur."""
+    if declarations.get("display") == "none":
+        return True
+    if declarations.get("visibility") in ("hidden", "collapse"):
+        return True
+    opacite = _mesure(declarations.get("opacity"))
+    if opacite is not None and opacite[0] <= 0.01:
+        return True
+    for propriete in ("left", "top", "right", "bottom", "margin-left", "text-indent"):
+        mesure = _mesure(declarations.get(propriete))
+        if mesure is None:
+            continue
+        nombre, unite = mesure
+        if (
+            (unite in ("px", "pt") and nombre <= -1000)
+            or (unite in ("em", "rem") and nombre <= -50)
+            or (unite in ("%", "vw") and nombre <= -100)
+        ):
+            return True
+    if _CLIP_NUL.search(declarations.get("clip", "")):
+        return True
+    if re.search(r"inset\(\s*(?:50|100)%", declarations.get("clip-path", "")):
+        return True
+    if declarations.get("overflow") in ("hidden", "clip"):
+        for propriete in ("height", "max-height", "width", "max-width"):
+            mesure = _mesure(declarations.get(propriete))
+            if mesure is not None and mesure[0] == 0:
+                return True
+    return False
+
+
+class _Tableau:
+    def __init__(self) -> None:
+        self.rangees: list[list[str]] = []
+        self.cellules: list[str] | None = None  # rangée en cours
+        self.cellule: list[str] | None = None  # cellule en cours
 
 
 class _AnalyseurHtml(HTMLParser):
     def __init__(self, racine: str) -> None:
         super().__init__(convert_charrefs=True)
         self.sections = _Sections(racine)
-        self._pile: list[tuple[str, bool]] = []  # (balise, contenu masqué)
+        self._pile: list[tuple[str, bool, bool]] = []  # (balise, masquée, fixe la taille)
         self._ouvertes: Counter[str] = Counter()
+        self._tailles: list[bool] = []  # texte de taille nulle ? (élément le plus proche qui fixe)
         self._masque = 0
+        self._debordements = 0
         self._tampon: list[str] = []
         self._titre: int | None = None
         self._puce = False
-        self._cellules: list[str] | None = None
-        self._cellule: list[str] | None = None
-        self._rangees: list[str] = []
+        self._tableaux: list[_Tableau] = []
 
-    # Le texte courant : celui d'une cellule de tableau s'il y en a une ouverte.
+    # --- écriture ---------------------------------------------------------------------------
+
     def _ecrire(self, texte: str) -> None:
-        (self._cellule if self._cellule is not None else self._tampon).append(texte)
+        if self._tableaux and self._tableaux[-1].cellule is not None:
+            self._tableaux[-1].cellule.append(texte)
+        else:
+            self._tampon.append(texte)
 
     def _vider(self) -> None:
         texte = _BLANCS.sub(" ", "".join(self._tampon)).strip()
@@ -220,14 +297,61 @@ class _AnalyseurHtml(HTMLParser):
         else:
             self.sections.paragraphe(("- " if self._puce else "") + texte)
 
+    def _fin_de_rangee(self) -> None:
+        if not self._tableaux:
+            return
+        tableau = self._tableaux[-1]
+        if tableau.cellule is not None and tableau.cellules is not None:
+            tableau.cellules.append(_BLANCS.sub(" ", "".join(tableau.cellule)).strip())
+        tableau.cellule = None
+        if tableau.cellules is not None and any(tableau.cellules):
+            tableau.rangees.append(tableau.cellules)
+        tableau.cellules = None
+
     def _fin_de_tableau(self) -> None:
-        if self._rangees:
-            self.sections.paragraphe("\n".join(self._rangees))
-        self._rangees = []
+        if not self._tableaux:
+            return
+        self._fin_de_rangee()
+        tableau = self._tableaux.pop()
+        if self._tableaux:  # tableau imbriqué : son texte rejoint la cellule qui le contient
+            plat = " ".join(" ".join(c for c in rangee if c) for rangee in tableau.rangees)
+            self._ecrire(f" {plat} ")
+        elif tableau.rangees:
+            self._vider()
+            self.sections.paragraphe("\n".join(_ligne_de_tableau(r) for r in tableau.rangees))
+
+    # --- balises ----------------------------------------------------------------------------
+
+    def _proche(self, cibles: set[str], bornes: set[str]) -> str | None:
+        """Première balise de `cibles` en remontant la pile, sans franchir une de `bornes`."""
+        for balise, _, _ in reversed(self._pile):
+            if balise in cibles:
+                return balise
+            if balise in bornes:
+                return None
+        return None
+
+    def _fermetures_implicites(self, tag: str) -> None:
+        if tag == "li":
+            cible = self._proche({"li"}, {"ul", "ol"})
+        elif tag in ("dt", "dd"):
+            cible = self._proche({"dt", "dd"}, {"dl"})
+        elif tag in ("td", "th"):
+            cible = self._proche({"td", "th"}, {"tr", "table"})
+        elif tag == "tr":
+            cible = self._proche({"tr"}, {"table"})
+        elif tag in ("thead", "tbody", "tfoot"):
+            cible = self._proche({"tr", "thead", "tbody", "tfoot"}, {"table"})
+        elif tag in ("option", "optgroup"):
+            cible = self._proche({"option", "optgroup"}, {"select", "datalist"})
+        else:
+            return
+        if cible:
+            self._fermer_jusqu(cible)
 
     def handle_starttag(self, tag, attrs):
         if tag in _VIDES:
-            if tag == "br" and not self._masque:
+            if tag == "br" and not self._masque and not (self._tailles and self._tailles[-1]):
                 self._ecrire(" ")
             return
         attributs = {k: (v or "") for k, v in attrs}
@@ -235,18 +359,26 @@ class _AnalyseurHtml(HTMLParser):
             self._fermer_jusqu("head")  # <head> jamais fermé : le corps commence ici
         if tag in _FERME_P and self._ouvertes["p"]:
             self._fermer_jusqu("p")  # un bloc ferme implicitement le paragraphe ouvert
-        if tag == "li" and self._li_ouvert_directement():
-            self._fermer_jusqu("li")
+        self._fermetures_implicites(tag)
+        declarations = _declarations(attributs.get("style", ""))
         cache = (
             (tag in _IGNORES and not (tag == "dialog" and "open" in attributs))
             or "hidden" in attributs
             or attributs.get("aria-hidden", "").lower() == "true"
-            or bool(_CACHE.search(attributs.get("style", "")))
+            or _style_masquant(declarations)
         )
         if len(self._pile) >= MAX_PROFONDEUR_HTML:
-            raise DocumentError("HTML trop profondément imbriqué")
-        self._pile.append((tag, cache))
+            if cache:  # du contenu masqué qu'on ne saurait plus suivre : on refuse plutôt que fuir
+                raise DocumentError("HTML trop profondément imbriqué")
+            self._debordements += 1
+            if self._debordements > _DEBORDEMENTS_MAX:
+                raise DocumentError("HTML trop profondément imbriqué (balises jamais fermées)")
+            return  # comme un navigateur : au-delà de la limite, la balise est ignorée
+        fixe = "font-size" in declarations
+        self._pile.append((tag, cache, fixe))
         self._ouvertes[tag] += 1
+        if fixe:
+            self._tailles.append(_taille_de_police_nulle(declarations))
         if cache:
             self._masque += 1
         if self._masque:
@@ -258,34 +390,33 @@ class _AnalyseurHtml(HTMLParser):
             self._vider()
             self._titre = None  # un titre jamais fermé ne contamine pas la suite
             self._puce = True
+            self._ecrire(" ")
         elif tag == "table":
             self._vider()
             self._titre = None
-        elif tag == "tr":
-            self._cellules = []
-        elif tag in ("td", "th") and self._cellules is not None:
-            self._cellule = []
+            self._tableaux.append(_Tableau())
+        elif tag == "tr" and self._tableaux:
+            self._tableaux[-1].cellules = []
+        elif tag in ("td", "th") and self._tableaux:
+            tableau = self._tableaux[-1]
+            if tableau.cellules is None:  # <td> sans <tr> : une rangée implicite
+                tableau.cellules = []
+            tableau.cellule = []
         elif tag in _BLOCS:
             self._vider()
             self._titre = None
-
-    def _li_ouvert_directement(self) -> bool:
-        """Vrai si l'élément de liste le plus proche est un <li> (et non une sous-liste)."""
-        for tag, _ in reversed(self._pile):
-            if tag == "li":
-                return True
-            if tag in ("ul", "ol"):
-                return False
-        return False
+            self._ecrire(" ")
 
     def _fermer_jusqu(self, tag: str) -> None:
         """Ferme `tag` et tout ce qu'il contient encore d'ouvert (balises mal imbriquées)."""
         while self._pile:
-            ouverte, cache = self._pile.pop()
+            ouverte, cache, fixe = self._pile.pop()
             self._ouvertes[ouverte] -= 1
+            if fixe:
+                self._tailles.pop()
             if cache:
                 self._masque -= 1
-            if not self._masque:
+            elif not self._masque:
                 self._fermer(ouverte)
             if ouverte == tag:
                 break
@@ -299,31 +430,36 @@ class _AnalyseurHtml(HTMLParser):
         if tag in _TITRES:
             self._vider()
             self._titre = None
-        elif tag in ("td", "th") and self._cellule is not None:
-            if self._cellules is not None:
-                self._cellules.append(_BLANCS.sub(" ", "".join(self._cellule)).strip())
-            self._cellule = None
-        elif tag == "tr" and self._cellules is not None:
-            if any(self._cellules):
-                self._rangees.append(_ligne_de_tableau(self._cellules))
-            self._cellules = None
+        elif tag in ("td", "th") and self._tableaux:
+            tableau = self._tableaux[-1]
+            if tableau.cellule is not None and tableau.cellules is not None:
+                tableau.cellules.append(_BLANCS.sub(" ", "".join(tableau.cellule)).strip())
+            tableau.cellule = None
+        elif tag == "tr":
+            self._fin_de_rangee()
         elif tag == "table":
             self._fin_de_tableau()
         elif tag == "li":
             self._vider()
             self._puce = False
+            self._ecrire(" ")
         elif tag in _BLOCS:
             self._vider()
+            self._ecrire(" ")
 
     def handle_data(self, data):
-        if not self._masque:
-            self._ecrire(data)
+        if data.strip() and self._pile and self._pile[-1][0] == "head":
+            self._fermer_jusqu("head")  # du texte directement sous <head> : c'est le corps
+        if self._masque or (self._tailles and self._tailles[-1]):
+            return
+        self._ecrire(data)
 
     # Les commentaires (handle_comment) et déclarations ne sont volontairement pas extraits.
 
     def fin(self) -> list[Section]:
+        while self._pile:
+            self._fermer_jusqu(self._pile[-1][0])
         self._vider()
-        self._fin_de_tableau()
         return self.sections.resultat()
 
 
@@ -446,6 +582,25 @@ def _texte_word(
     return _BLANCS.sub(" ", "".join(morceaux)).strip()
 
 
+def _texte_tableau_plat(tableau: ElementTree.Element, caches) -> str:
+    """Tableau imbriqué : le texte de ses cellules, à plat, pour rejoindre la cellule parente."""
+    morceaux = []
+    for rangee in tableau.findall(f"{_W}tr"):
+        for cellule in rangee.findall(f"{_W}tc"):
+            morceaux.append(_texte_cellule(cellule, caches))
+    return " ".join(m for m in morceaux if m)
+
+
+def _texte_cellule(cellule: ElementTree.Element, caches) -> str:
+    morceaux = []
+    for bloc in _blocs_word(cellule):
+        if bloc.tag == f"{_W}tbl":
+            morceaux.append(_texte_tableau_plat(bloc, caches))
+        else:
+            morceaux.append(_texte_word(bloc, caches))
+    return " ".join(m for m in morceaux if m)
+
+
 def _blocs_word(parent: ElementTree.Element):
     for element in parent:
         if element.tag in (f"{_W}p", f"{_W}tbl"):
@@ -471,10 +626,7 @@ def _docx(nom: str, donnees: bytes) -> list[Section]:
         if bloc.tag == f"{_W}tbl":
             rangees = []
             for rangee in bloc.findall(f"{_W}tr"):
-                cellules = [
-                    " ".join(t for p in c.findall(f"{_W}p") if (t := _texte_word(p, caches)))
-                    for c in rangee.findall(f"{_W}tc")
-                ]
+                cellules = [_texte_cellule(c, caches) for c in rangee.findall(f"{_W}tc")]
                 if any(cellules):
                     rangees.append(_ligne_de_tableau(cellules))
             sections.paragraphe("\n".join(rangees))

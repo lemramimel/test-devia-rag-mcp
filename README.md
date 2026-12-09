@@ -97,7 +97,7 @@ le même chunking : les citations restent de la forme `[fichier.ext › section]
 Ce qu'un lecteur ne voit pas n'est jamais extrait : scripts, styles, commentaires HTML, éléments
 `hidden`, `aria-hidden`, `<dialog>` fermé, styles en ligne qui cachent (`display:none`,
 `font-size:0`, `opacity:0`, texte repoussé hors de l'écran), texte masqué de Word (propriété, style
-de paragraphe ou de caractère, taille nulle). Ce qui n'est pas détecté : une classe CSS définie
+de paragraphe ou de caractère, taille nulle). Les caractères invisibles (caractères « balises », sélecteurs de variation, sens d'écriture, largeur nulle) sont retirés de tous les formats, Markdown compris. Le HTML mal fermé (cellules, rangées, `<head>`, listes) est interprété comme le ferait un navigateur. Ce qui n'est pas détecté : une classe CSS définie
 ailleurs, du texte de la couleur du fond, tout le texte caché d'un PDF ; la neutralisation des
 extraits à la réponse reste la défense de dernier recours. Un fichier inutilisable (PDF chiffré
 ou scanné sans texte, archive corrompue, format inconnu, fichier vide) est ignoré avec sa raison ; il

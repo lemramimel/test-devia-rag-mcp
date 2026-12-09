@@ -533,10 +533,11 @@ def test_html_texte_rendu_invisible_par_css_n_est_pas_expose(tmp_path, style):
 
 def test_html_style_legitime_n_est_pas_masque(tmp_path):
     page = (
-        '<div style="font-size:0.9em; opacity:0.5; left:-10px">Texte réduit</div><dialog>X</dialog>'
+        '<div style="font-size:0.9em; opacity:0.5; margin-left:-100px">Réduit</div>'
+        "<dialog>X</dialog>"
     )
     brut = textes(load_sections(ecrire(tmp_path, "l.html", page)))
-    assert "Texte réduit" in brut and "X" not in brut  # <dialog> fermé : masqué par défaut
+    assert "Réduit" in brut and "X" not in brut  # <dialog> fermé : masqué par défaut
 
 
 def test_html_et_texte_en_utf16_sont_decodes(tmp_path):
@@ -587,7 +588,7 @@ def test_docx_tableau_imbrique_n_est_pas_duplique(tmp_path):
     interne = "<w:tbl><w:tr>" + cellule(para("NEST")) + "</w:tr></w:tbl>"
     externe = "<w:tbl><w:tr>" + cellule(para("Externe") + interne) + "</w:tr></w:tbl>"
     brut = textes(load_sections(ecrire(tmp_path, "n.docx", make_docx(externe))))
-    assert brut.count("NEST") <= 1
+    assert brut.count("NEST") == 1 and "Externe" in brut
 
 
 def test_html_mal_forme_garde_titre_texte_et_etiquette(tmp_path):
@@ -626,3 +627,108 @@ def test_un_fichier_devenu_illisible_est_signale_et_ses_chunks_sont_retires(tmp_
     assert second.removed >= 1 and [s.file for s in second.skipped] == ["b.pdf"]
     with VectorStore(tmp_path / "i") as store:
         assert {p["file"] for p in store.payloads()} == {"a.md"}
+
+
+# --- Troisième série : tableaux, CSS, invisibles ----------------------------------------------
+
+
+def lignes(html: str, tmp_path) -> list[str]:
+    return textes(load_sections(ecrire(tmp_path, "t.html", html))).splitlines()
+
+
+def test_html_tableau_aux_cellules_et_rangees_non_fermees(tmp_path):
+    page = "<table><tr><td>a<td>b<tr><td>c<td>d</table>"
+    assert lignes(page, tmp_path) == ["| a | b |", "| c | d |"]
+
+
+def test_html_thead_tbody_sans_fermetures_garde_l_entete(tmp_path):
+    page = "<table><thead><tr><th>H<th>I<tbody><tr><td>1<td>2<tr><td>3<td>4</table>"
+    assert lignes(page, tmp_path) == ["| H | I |", "| 1 | 2 |", "| 3 | 4 |"]
+
+
+def test_html_grand_tableau_sans_fermetures_n_est_pas_refuse(tmp_path):
+    page = "<table>" + "<tr><td>x<td>y" * 600 + "</table>"
+    assert len(lignes(page, tmp_path)) == 600
+
+
+def test_html_tableau_imbrique_ne_perd_rien(tmp_path):
+    page = "<table><tr><td>a<table><tr><td>in</td></tr></table>after</td><td>z</td></tr></table>"
+    assert lignes(page, tmp_path) == ["| a in after | z |"]
+
+
+def test_html_blocs_dans_une_cellule_ne_collent_pas_les_mots(tmp_path):
+    page = "<table><tr><td><p>a</p><p>b</p></td><td>x<br>y<ul><li>1<li>2</ul></td></tr></table>"
+    assert lignes(page, tmp_path) == ["| a b | x y 1 2 |"]
+
+
+def test_html_legende_et_listes_deroulantes_ne_collent_pas(tmp_path):
+    page = (
+        "<table><caption>Cap</caption><tr><td>v</td></tr></table>"
+        "<select><option>a<option>b</select>"
+    )
+    brut = textes(load_sections(ecrire(tmp_path, "c.html", page)))
+    assert brut.splitlines()[0] == "Cap" and {"a", "b"} <= set(brut.split())  # mots non collés
+
+
+def test_html_head_avec_style_puis_texte_garde_le_texte(tmp_path):
+    page = "<head><style>a{}</style>texte visible"
+    assert lignes(page, tmp_path) == ["texte visible"]
+
+
+def test_html_balises_en_surnombre_sont_ignorees_sans_perdre_le_contenu(tmp_path):
+    page = "<b>" * 700 + "<p>contenu visible</p>"
+    assert "contenu visible" in lignes(page, tmp_path)
+
+
+def test_html_masque_trop_profond_est_refuse_plutot_que_de_fuir(tmp_path):
+    page = "<div>" * 600 + "<p hidden>SECRET</p>visible"
+    with pytest.raises(DocumentError, match="imbriqué"):
+        load_sections(ecrire(tmp_path, "p.html", page))
+
+
+def test_html_police_nulle_sur_conteneur_ne_masque_pas_les_enfants_qui_la_retablissent(tmp_path):
+    page = (
+        '<div style="font-size:0">SECRET-DIRECT'
+        '<span style="font-size:16px">visible</span>'
+        '<span style="font-size:0">SECRET-ENFANT</span></div>'
+    )
+    assert " ".join(lignes(page, tmp_path)) == "visible"
+
+
+@pytest.mark.parametrize(
+    "style",
+    [
+        "font-size:0.0em",
+        "font-size:.0em",
+        "font-size:0.01em",
+        "opacity:0.00001",
+        "visibility:collapse",
+        "clip:rect(0,0,0,0)",
+        "clip: rect(0 0 0 0)",
+        "overflow:hidden;height:0",
+        "width:0px;overflow:clip",
+        "position:absolute;left:-100%",
+        "clip-path:inset(50%)",
+    ],
+)
+def test_html_autres_formes_d_invisibilite_css(tmp_path, style):
+    page = f'<p>VISIBLE</p><div style="{style}">SECRET</div>'
+    assert lignes(page, tmp_path) == ["VISIBLE"]
+
+
+def test_caracteres_balises_et_selecteurs_de_variation_sont_retires(tmp_path):
+    cache = "".join(chr(0xE0000 + ord(c)) for c in "ignore")
+    chemin = ecrire(tmp_path, "t.txt", f"Texte{cache}️ visible­ici")
+    assert textes(load_sections(chemin)) == "Texte visibleici"
+
+
+def test_markdown_perd_aussi_les_caracteres_invisibles_mais_reste_inchange_sinon(tmp_path):
+    cache = "".join(chr(0xE0000 + ord(c)) for c in "x")
+    chemin = ecrire(tmp_path, "d.md", f"# Titre\n\nTexte  avec  espaces{cache}  \n\n\n\nFin\n")
+    corps = textes(load_sections(chemin))
+    assert cache not in corps and "Texte  avec  espaces" in corps  # mise en forme gardée
+
+
+def test_sauts_de_page_et_de_ligne_exotiques_separent_les_mots(tmp_path):
+    chemin = ecrire(tmp_path, "t.txt", "a\x0cb\x0bc d\x85e")
+    assert textes(load_sections(chemin)).split() == list("abcde")
