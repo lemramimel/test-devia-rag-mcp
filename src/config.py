@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     # Utilisé seulement si le modèle principal échoue lors de la création de l'index.
     embedding_fallback_model: str = "intfloat/multilingual-e5-large"
     corpus_dir: str = "corpus"
+    # Conversations de l'interface web (SQLite) ; ":memory:" pour ne rien écrire sur disque.
+    web_db_path: str = Field("data/web/conversations.db", min_length=1)
     index_dir: str = "data/index"
     # Le modèle de repli lit au plus 512 jetons : environ 1 000 caractères de français.
     chunk_max_chars: int = Field(1000, gt=0)

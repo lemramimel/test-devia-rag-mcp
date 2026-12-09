@@ -14,6 +14,7 @@ def _env_propre(monkeypatch):
         "EMBEDDING_MODEL",
         "RETRIEVAL_THRESHOLD",
         "LOG_LEVEL",
+        "WEB_DB_PATH",
     ):
         monkeypatch.delenv(nom, raising=False)
 
@@ -179,3 +180,8 @@ def test_env_example_declare_le_meme_modele_par_defaut(monkeypatch):
     chemin = Path(__file__).resolve().parent.parent / ".env.example"
     attendu = load_settings(env_file=None).openrouter_model
     assert dotenv_values(chemin)["OPENROUTER_MODEL"] == attendu
+
+
+def test_chemin_de_la_base_web_par_defaut(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    assert load_settings(env_file=None).web_db_path == "data/web/conversations.db"

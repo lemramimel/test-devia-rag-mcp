@@ -367,11 +367,23 @@ routage, et lit les sources dans les résultats réussis de `rechercher_corpus` 
   `Content-Type: application/json`, refuse un `Origin` étranger et un en-tête `Host` hors
   `127.0.0.1`, `localhost` ou `--allowed-host` (contre les requêtes venues d'un autre site ouvert
   dans le navigateur et le DNS rebinding) ; corps limité à 32 Ko, question à 2 000 caractères.
-- **Sessions** : l'historique d'une conversation est gardé en mémoire côté serveur, par identifiant
-  d'onglet (50 conversations au plus, 10 tours chacune, les plus anciennes sont oubliées) ; il n'est jamais fourni par
-  le client.
+- **Conversations** : une barre latérale repliable (tiroir sur mobile, état mémorisé) liste les
+  conversations passées ; on peut les ouvrir, les renommer et les supprimer (confirmation en deux
+  clics). Elles sont stockées côté serveur dans SQLite (`WEB_DB_PATH`, défaut
+  `data/web/conversations.db`, ignoré par git ; volume Docker `web`) : messages, sources et trace
+  de chaque réponse survivent au redémarrage. La conversation est créée à la première question, sous
+  un identifiant tiré par la page ; son titre vient de cette question. L'agent reprend les 20
+  derniers messages relus depuis la base, jamais un historique fourni par le client. Bornes : 200
+  conversations, 200 messages chacune, 20 000 caractères par message ; au-delà, réponse 409
+  explicite avant tout appel au modèle. API : `GET /api/conversations`, `GET`, `PATCH` (titre) et
+  `DELETE /api/conversations/{id}` ; les modifications refusent un `Origin` étranger.
 
-Limites : sans authentification, pensé pour un usage local (ne pas l'exposer sur un réseau ; un autre
+Limites : sans authentification ni comptes, toutes les conversations de l'instance sont visibles de
+quiconque l'atteint (usage local, une seule personne) ; base non chiffrée ; pas de recherche dans les
+conversations ni de migration de schéma ; une question en cours bloque le changement de conversation ;
+un seul processus serveur (l'index Qdrant embarqué le impose ; la base utilise `BEGIN IMMEDIATE`) ;
+un volume nommé Docker est nécessaire pour la base (un montage de dossier appartenant à root échoue) ;
+sans authentification, pensé pour un usage local (ne pas l'exposer sur un réseau ; un autre
 nom d'hôte, par exemple derrière un proxy, demande `--allowed-host`, sinon « Invalid host header ») ;
 le message de démarrage « sans authentification » apparaît aussi sous Docker, où la publication reste
 locale ; les
@@ -379,7 +391,8 @@ questions sont traitées une à la fois (un agent partagé ; 5 requêtes au plus
 tour est abandonné après 180 s, mais ses threads d'appel au modèle peuvent finir en arrière-plan : le
 message 504 demande de patienter) ; réponse affichée d'un bloc, sans
 streaming ; l'index Qdrant embarqué n'admet qu'un processus : la CLI et le serveur web ne se lancent
-pas en même temps. Le rendu visuel a été vérifié à la main (clair, sombre, mobile), pas par un test
+pas en même temps. Le rendu visuel et la barre latérale (ouverture, renommage, suppression, tiroir mobile, Échap) ont
+été vérifiés à la main (clair, sombre, mobile), pas par un test
 automatique : les tests lisent le code de la page (aucun `innerHTML`, aucune ressource externe,
 toute classe utilisée a sa règle CSS) sans l'exécuter dans un navigateur.
 

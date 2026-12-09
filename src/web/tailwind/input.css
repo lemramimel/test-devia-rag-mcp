@@ -81,6 +81,23 @@
   .scroll-discret:hover {
     scrollbar-color: hsl(var(--muted-foreground) / 0.5) transparent;
   }
+  /* Barre latérale : tiroir sur mobile, colonne repliable sur grand écran. */
+  .barre[data-ouverte="true"] {
+    transform: none;
+    visibility: visible;
+    transition-property: transform, visibility;
+    transition-delay: 0s, 0s;
+  }
+  .barre[data-ouverte="false"] {
+    visibility: hidden; /* sorti de l'ordre de tabulation, après l'animation de fermeture */
+    transition-property: transform, visibility;
+    transition-delay: 0s, 0.15s;
+  }
+  @media (min-width: 768px) {
+    .barre[data-ouverte="false"] {
+      display: none;
+    }
+  }
   summary {
     list-style: none;
   }
@@ -115,6 +132,35 @@
   }
   .badge-destructive {
     @apply border-transparent bg-destructive text-destructive-foreground;
+  }
+  .conv-item {
+    @apply flex items-center gap-1 rounded-md hover:bg-accent;
+  }
+  .conv-item[aria-current="true"] {
+    @apply bg-accent;
+  }
+  .conv-titre {
+    @apply min-w-0 flex-1 truncate rounded-md px-2 py-2 text-left text-sm focus-visible:outline-none
+      focus-visible:ring-2 focus-visible:ring-ring;
+  }
+  .conv-action {
+    @apply inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground
+      hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2
+      focus-visible:ring-ring;
+  }
+  /* Actions visibles au survol ou au clavier seulement si un survol existe (pas au tactile). */
+  @media (hover: hover) and (min-width: 768px) {
+    .conv-action {
+      opacity: 0;
+    }
+    .conv-item:hover .conv-action,
+    .conv-item:focus-within .conv-action {
+      opacity: 1;
+    }
+  }
+  .conv-titre-edition {
+    @apply h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm
+      focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring;
   }
   .textarea {
     @apply flex max-h-40 min-h-11 w-full resize-none rounded-md border border-input bg-background
