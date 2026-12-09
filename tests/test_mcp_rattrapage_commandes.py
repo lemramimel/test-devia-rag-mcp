@@ -197,3 +197,26 @@ def test_borne_haute_de_la_requete(store2):
 
 def test_antislash_seul_reste_cherchable(store):
     assert store.search_by_customer("\\").count == 1
+
+
+# --- relecture finale -----------------------------------------------------------
+
+
+def test_texte_brut_trop_long_refuse_avant_le_repli(store2):
+    import time
+
+    debut = time.monotonic()
+    with pytest.raises(ToolInputError, match="query"):
+        store2.search_by_customer("ﷺ" * 200_000)
+    assert time.monotonic() - debut < 0.2
+
+
+def test_message_apres_allongement_par_le_repli(store2):
+    with pytest.raises(ToolInputError, match="normalisation"):
+        store2.search_by_customer("ﷺ" * 6)  # 6 caractères bruts, 108 après repli
+
+
+@pytest.mark.parametrize("requete", ["️️", "͏͏"])
+def test_marques_invisibles_sans_classe_combinante_refusees(store2, requete):
+    with pytest.raises(ToolInputError, match="query"):
+        store2.search_by_customer(requete)
