@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Refuse les messages trop longs ou portant une attribution à un outil d'IA.
+f="$1"
+msg=$(grep -v '^#' "$f")
+subject=$(printf '%s\n' "$msg" | head -n1)
+
+if [ "${#subject}" -gt 72 ]; then
+  echo "commit refusé : le titre fait ${#subject} caractères (max 72)" >&2; exit 1
+fi
+if ! printf '%s' "$subject" | grep -Eq '^(feat|fix|refactor|chore|ci|build|docs|test|perf)(\([a-z0-9-]+\))?: .+'; then
+  echo "commit refusé : format attendu « type(portée): résumé »" >&2; exit 1
+fi
+if [ "$(printf '%s\n' "$msg" | wc -w)" -gt 80 ]; then
+  echo "commit refusé : message de plus de 80 mots" >&2; exit 1
+fi
+if printf '%s\n' "$msg" | grep -Eiq 'co-authored-by|claude|anthropic|generated with|🤖'; then
+  echo "commit refusé : aucune attribution à un outil d'IA" >&2; exit 1
+fi
