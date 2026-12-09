@@ -48,7 +48,15 @@ def render_report(
                 f"| {'réussi' if g.passed else '**échec**'} |"
             )
         reussies = sum(r.passed for r in agent_rows)
-        out += ["", f"**Résultat : {reussies}/{len(agent_rows)} questions réussies.**", ""]
+        out += [
+            "",
+            f"**Résultat : {reussies}/{len(agent_rows)} questions réussies.**",
+            "",
+            "Une seule exécution par question, avec un modèle de langage : le score peut varier "
+            "d'une exécution à l'autre. La notation lit la trace des outils (outils appelés avec "
+            "succès, sources citées, refus du RAG), pas le texte final de l'agent.",
+            "",
+        ]
 
     out += [
         f"## Recherche : dense seul et hybride (rappel@{top_k}, MRR)",
@@ -58,11 +66,15 @@ def render_report(
     ]
     for m in models:
         if m.error:
-            out.append(f"| {m.model} | — | indisponible : {_echapper(m.error)} | — | — |")
+            out.append(
+                f"| {_echapper(m.model)} | — | indisponible : {_echapper(m.error)} | — | — |"
+            )
             continue
         for mode in ("dense", "hybride"):
             s = m.scores[mode]
-            out.append(f"| {m.model} | {mode} | {s.recall_at_k:.2f} | {s.mrr:.2f} | {s.n} |")
+            out.append(
+                f"| {_echapper(m.model)} | {mode} | {s.recall_at_k:.2f} | {s.mrr:.2f} | {s.n} |"
+            )
     out.append("")
 
     out += [

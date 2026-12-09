@@ -48,7 +48,11 @@ def grade_agent(question: Question, result: AgentResult) -> Grade:
 
     source_ok: bool | None = None
     if question.expected_sources:
-        source_ok = rag is not None and question.expected_sources <= set(sources)
+        source_ok = (
+            rag is not None
+            and question.expected_sources <= set(sources)
+            and not question.forbidden_sources & set(sources)
+        )
 
     refusal_ok: bool | None = None
     if RAG in question.expected_tools:

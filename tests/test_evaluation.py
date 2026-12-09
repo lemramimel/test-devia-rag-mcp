@@ -336,7 +336,7 @@ def test_une_commande_produit_le_rapport_complet(tmp_path, env_file):
     for modele in ("bag/a", "bag/c"):
         assert modele in texte
     assert "dense" in texte and "hybride" in texte
-    assert "Seuil recommandé" in texte and "0.35" in texte
+    assert "Seuil recommandé" in texte and "seuil configuré : 0.35" in texte
     assert "rappel" in texte.lower() and "MRR" in texte
 
 
@@ -358,9 +358,7 @@ def test_sans_agent_pas_de_cle_llm_requise_pour_le_reste(tmp_path, env_file):
 def test_modele_d_embeddings_en_panne_signale_sans_arreter_l_evaluation(tmp_path, env_file):
     (tmp_path / ".env").write_text(ENV.replace("bag/c", "bag/b"))
     sortie = tmp_path / "r.md"
-    code = lancer(
-        ["--skip-agent", "--output", str(sortie)], str(tmp_path / ".env"), None, fabrique
-    )
+    code = lancer(["--skip-agent", "--output", str(sortie)], str(tmp_path / ".env"), None, fabrique)
     assert code == 0
     texte = sortie.read_text(encoding="utf-8")
     assert "bag/b" in texte and "indisponible" in texte
@@ -379,3 +377,40 @@ def test_configuration_invalide_code_2(tmp_path, capsys):
     vide.write_text("")
     assert lancer(["--output", str(tmp_path / "r.md")], str(vide)) == 2
     assert "OPENROUTER_API_KEY" in capsys.readouterr().err
+
+
+def test_mrr_vaut_un_demi_quand_la_source_arrive_en_deuxieme_position(index):
+    class Faux:
+        def search(self, texte, top_k, mode):
+            from types import SimpleNamespace
+
+            hits = [SimpleNamespace(file="autre.md"), SimpleNamespace(file="tarifs.md")]
+            return SimpleNamespace(hits=hits)
+
+    s = retrieval_metrics(Faux(), [q_ret("1", "x", "tarifs.md")], mode="hybrid", top_k=3)
+    assert s.mrr == 0.5 and s.recall_at_k == 1.0
+
+
+def test_source_interdite_citee_fait_echouer():
+    q = Question(
+        "r",
+        "q",
+        "rag",
+        frozenset({RAG}),
+        frozenset({"a.md"}),
+        forbidden_sources=frozenset({"piege.md"}),
+    )
+    g = grade_agent(q, resultat(rag_trace(True, "a.md", "piege.md")))
+    assert g.source_ok is False and g.passed is False
+    assert grade_agent(q, resultat(rag_trace(True, "a.md"))).passed is True
+
+
+def test_modele_principal_en_panne_donne_un_code_de_retour_en_erreur(tmp_path):
+    (tmp_path / ".env").write_text(ENV.replace("bag/a", "bag/b"))
+    code = lancer(
+        ["--skip-agent", "--output", str(tmp_path / "r.md")],
+        str(tmp_path / ".env"),
+        None,
+        fabrique,
+    )
+    assert code == 1

@@ -157,7 +157,9 @@ def main(
     sortie.write_text(rapport, encoding="utf-8")
     print(rapport)
     print(f"Rapport écrit dans {sortie}", file=sys.stderr)
-    return 1 if agent_error else 0
+    # Le repli seul en panne n'empêche pas le rapport ; le modèle principal ou tous, si.
+    incomplet = resultats[0].error or all(r.error for r in resultats)
+    return 1 if agent_error or incomplet else 0
 
 
 if __name__ == "__main__":
