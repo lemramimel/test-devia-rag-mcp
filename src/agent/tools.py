@@ -76,7 +76,10 @@ class RagTool:
         if not isinstance(question, str) or not question.strip():
             raise ValueError("l'argument question est obligatoire et doit être un texte non vide")
         reponse = await asyncio.to_thread(self._answerer.answer, question)
-        return json.dumps(reponse.model_dump(mode="json"), ensure_ascii=False)
+        d = reponse.model_dump(mode="json")
+        # in_corpus et sources d'abord : une troncature éventuelle ne doit pas les perdre.
+        ordonne = {k: d[k] for k in ("in_corpus", "sources", "confidence", "answer")}
+        return json.dumps(ordonne, ensure_ascii=False)
 
 
 class McpToolset:

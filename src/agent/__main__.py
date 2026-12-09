@@ -54,7 +54,7 @@ async def _session(
         print("Assistant TransAlpes : posez votre question (« quitter » pour sortir).")
         while True:
             try:
-                saisie = input_fn("> ").strip()
+                saisie = (await asyncio.to_thread(input_fn, "> ")).strip()
             except (EOFError, KeyboardInterrupt):
                 print()
                 return
@@ -93,6 +93,9 @@ def main(
     except (RagError, McpConnectionError) as exc:
         print(f"erreur : {exc}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print(file=sys.stderr)
+        return 130
     return 0
 
 
