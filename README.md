@@ -164,7 +164,7 @@ directement). Le reranking a donc été gardé pour son gain de recherche, pas p
 Limites : 13 questions, c'est peu (un seul rang change le résultat) ; avec l'embedding de repli e5,
 la recherche dense seule fait mieux que l'hybride reranké sur le MRR (0,94 contre 0,91) ; un appel
 réseau de plus par recherche (environ 0,9 s pour 20 candidats mesuré) ; les textes des extraits sont
-envoyés à un fournisseur tiers ; le reranker ne voit pas le seuil et peut remonter un extrait peu
+envoyés à un fournisseur tiers (pour un corpus confidentiel, désactiver avec `RERANK_MODEL=`) ; le reranker ne voit pas le seuil et peut remonter un extrait peu
 pertinent si tous le sont.
 
 ## Serveur MCP : domaine calcul
@@ -285,7 +285,8 @@ Une commande construit un index par modèle d'embeddings (`EMBEDDING_MODEL` et
   domaines calcul, commandes et web, 2 hybrides, 1 hors corpus). Pour chacune : bon outil, bonne
   source, refus correct, d'après la trace des outils. Le texte final n'est pas noté (un contrôle
   de mots serait trompeur : « pas gratuites » contient « gratuit »), ni les arguments des outils.
-- **Recherche** : rappel@k et MRR, dense seul, hybride et hybride + reranking, pour chaque modèle d'embeddings, sur
+- **Recherche** : rappel@k et MRR, dense seul, hybride et hybride + reranking, pour chaque
+  modèle d'embeddings, sur
   les questions à source connue (rang calculé sur les extraits, pas sur les fichiers distincts).
 - **Seuil** : similarité du meilleur extrait des questions du corpus contre celles hors corpus,
   balayage de 0,00 à 0,80, seuil d'équilibre maximal recommandé (milieu du plateau). Le rapport

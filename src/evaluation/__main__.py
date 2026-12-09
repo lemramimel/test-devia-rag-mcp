@@ -71,9 +71,12 @@ def _evaluer_modele(
                 resultat.scores[nom] = retrieval_metrics(
                     retriever, corpus_qs, mode, settings.retrieval_top_k
                 )
-            sim_ok = [retriever.search(q.text, top_k=1).best_similarity for q in corpus_qs]
+            sim_ok = [
+                retriever.search(q.text, top_k=1, mode="dense").best_similarity for q in corpus_qs
+            ]
             sim_ko = [
-                retriever.search(q.text, top_k=1).best_similarity for q in _questions_hors_corpus()
+                retriever.search(q.text, top_k=1, mode="dense").best_similarity
+                for q in _questions_hors_corpus()
             ]
     except (IngestError, RagError, EmbeddingError) as exc:
         resultat.error = str(exc)

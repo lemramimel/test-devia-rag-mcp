@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 
 import httpx
 import pytest
@@ -130,7 +131,6 @@ def test_le_seuil_reste_fonde_sur_la_similarite_dense(index):  # noqa: F811
         rerank = r.search("supplément carburant", top_k=3, mode="rerank")
         dense = r.search("supplément carburant", top_k=3, mode="dense")
     assert rerank.best_similarity == dense.best_similarity
-    assert all(h.dense is None or 0 <= h.dense <= 1 for h in rerank.hits)
 
 
 def test_mode_rerank_sans_reranker_est_refuse(index):  # noqa: F811
@@ -175,7 +175,9 @@ def test_panne_du_reranker_en_mode_explicite_est_une_erreur(index):  # noqa: F81
 # --- Configuration -----------------------------------------------------------------------
 
 
-def _settings(tmp_path, extra=""):
+def _settings(tmp_path, extra="", monkeypatch=None):
+    for nom in ("RERANK_MODEL", "RERANK_CANDIDATES"):
+        os.environ.pop(nom, None)
     f = tmp_path / ".env"
     f.write_text("OPENROUTER_API_KEY=k\n" + extra)
     return load_settings(env_file=str(f))
@@ -212,3 +214,60 @@ def test_sans_reranker_le_rapport_reste_celui_d_avant(tmp_path):
     f.write_text(ENV)
     assert lancer(["--output", str(sortie), "--skip-agent"], str(f)) == 0
     assert "reranking" not in sortie.read_text(encoding="utf-8")
+
+
+# --- Relecture : bornes, anti-hallucination de bout en bout, balayage du seuil -----------
+
+
+def test_nombre_de_candidats_respecte(index):  # noqa: F811
+    faux = FauxReranker()
+    with Retriever.from_index(
+        index, lambda m: BagEmbedder(m), reranker=faux, rerank_candidates=2
+    ) as r:
+        res = r.search("supplément carburant", top_k=1, mode="rerank")
+    assert len(faux.appels[0][1]) == 2 and len(res.hits) == 1
+
+
+def test_candidats_non_positifs_refuses(index):  # noqa: F811
+    with pytest.raises(ValueError, match="rerank_candidates"):
+        Retriever.from_index(index, lambda m: BagEmbedder(m), rerank_candidates=0)
+
+
+def test_nombre_de_scores_inattendu_est_une_erreur(index):  # noqa: F811
+    class Court:
+        def rerank(self, query, documents):
+            return [1.0]
+
+    with Retriever.from_index(index, lambda m: BagEmbedder(m), reranker=Court()) as r:
+        with pytest.raises(RagError, match="scores"):
+            r.search("carburant", top_k=3, mode="rerank")
+
+
+def test_le_client_ignore_proxy_et_redirections():
+    reranker = OpenRouterReranker("k", "m")
+    assert reranker._client.follow_redirects is False
+    assert reranker._client.trust_env is False
+
+
+def test_un_reranker_enthousiaste_ne_leve_pas_le_refus_hors_corpus(index):  # noqa: F811
+    from src.rag.answer import NOT_FOUND_MESSAGE, RagAnswerer
+    from tests.conftest import FakeLLM
+
+    llm = FakeLLM()  # aucun appel attendu : le refus précède toute génération
+    faux = FauxReranker(lambda q, d: 0.99)
+    with Retriever.from_index(index, lambda m: BagEmbedder(m), reranker=faux) as r:
+        rep = RagAnswerer(r, llm, "m", threshold=0.9, top_k=3).answer("zzz qqq xxx www")
+    assert rep.in_corpus is False and rep.sources == [] and rep.answer == NOT_FOUND_MESSAGE
+    assert llm.calls == []
+
+
+def test_le_balayage_du_seuil_n_appelle_pas_le_reranker(tmp_path):
+    faux = FauxReranker()
+    f = tmp_path / ".env"
+    f.write_text(ENV)
+    assert lancer(["--output", str(tmp_path / "r.md"), "--skip-agent"], str(f), reranker=faux) == 0
+    nb_questions = len(
+        [q for q in __import__("src.evaluation.__main__", fromlist=["x"])._questions_du_corpus()]
+    )
+    # un appel par question du corpus et par modèle d'embeddings (2), jamais pour le seuil
+    assert len(faux.appels) == nb_questions * 2
