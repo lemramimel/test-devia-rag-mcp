@@ -57,6 +57,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const barre = document.getElementById("barre");
   const fondBarre = document.getElementById("fond-barre");
   const basculeBarre = document.getElementById("bascule-barre");
+  const ouvrirBarre = document.getElementById("ouvrir-barre");
   const boutonNouvelle = document.getElementById("nouvelle");
   const liste = document.getElementById("liste");
   const listeVide = document.getElementById("liste-vide");
@@ -89,7 +90,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const article = cloner("tpl-message");
     article.classList.add("justify-end");
     const bulle = article.querySelector(".bulle");
-    bulle.classList.add("bg-primary", "text-primary-foreground", "border-transparent");
+    bulle.classList.add("bg-primary", "text-primary-foreground");
     const zone = article.querySelector(".texte");
     zone.classList.add("whitespace-pre-wrap");
     zone.textContent = texte;
@@ -491,6 +492,8 @@ document.addEventListener("DOMContentLoaded", () => {
   function appliquerBarre(ouverte) {
     barre.dataset.ouverte = ouverte ? "true" : "false";
     basculeBarre.setAttribute("aria-expanded", ouverte ? "true" : "false");
+    ouvrirBarre.setAttribute("aria-expanded", ouverte ? "true" : "false");
+    ouvrirBarre.classList.toggle("hidden", ouverte);
     fondBarre.classList.toggle("hidden", !(ouverte && !grandEcran.matches));
     if (grandEcran.matches) ecrire(CLE_BARRE, ouverte ? "ouverte" : "fermee");
   }
@@ -499,15 +502,22 @@ document.addEventListener("DOMContentLoaded", () => {
     return barre.dataset.ouverte === "true";
   }
 
-  basculeBarre.addEventListener("click", () => appliquerBarre(!barreOuverte()));
+  basculeBarre.addEventListener("click", () => {
+    appliquerBarre(false);
+    ouvrirBarre.focus();
+  });
+  ouvrirBarre.addEventListener("click", () => {
+    appliquerBarre(true);
+    basculeBarre.focus();
+  });
   fondBarre.addEventListener("click", () => {
     appliquerBarre(false);
-    basculeBarre.focus();
+    ouvrirBarre.focus();
   });
   document.addEventListener("keydown", (evt) => {
     if (evt.key === "Escape" && !grandEcran.matches && barreOuverte()) {
       appliquerBarre(false);
-      basculeBarre.focus();
+      ouvrirBarre.focus();
     }
   });
   grandEcran.addEventListener("change", () => {

@@ -12,6 +12,15 @@
   <div class="flex h-[100dvh]">
     <div id="fond-barre" class="fixed inset-0 z-30 hidden bg-black/50 md:hidden" aria-hidden="true"></div>
     <aside id="barre" aria-label="Historique des conversations" data-ouverte="false" class="barre fixed inset-y-0 left-0 z-40 flex w-72 -translate-x-full flex-col border-r bg-card text-card-foreground transition-transform md:static md:translate-x-0">
+      <div class="flex items-center justify-between gap-2 px-3 pt-3">
+        <div class="flex min-w-0 items-center gap-2 pl-1">
+          <svg class="h-5 w-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>
+          <h1 class="truncate text-base font-semibold tracking-tight">Assistant TransAlpes</h1>
+        </div>
+        <button id="bascule-barre" type="button" class="btn btn-ghost h-10 w-10 shrink-0" aria-label="Masquer les conversations" aria-controls="barre" aria-expanded="false">
+          <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
+        </button>
+      </div>
       <div class="p-3">
         <button id="nouvelle" type="button" class="btn btn-outline h-10 w-full justify-start gap-2">
           <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
@@ -27,11 +36,9 @@
     <div class="flex min-w-0 flex-1 flex-col">
     <header class="flex w-full items-center justify-between border-b px-4 py-3">
       <div class="flex items-center gap-2">
-        <button id="bascule-barre" type="button" class="btn btn-ghost h-10 w-10" aria-label="Afficher ou masquer les conversations" aria-controls="barre" aria-expanded="false">
+        <button id="ouvrir-barre" type="button" class="btn btn-ghost h-10 w-10" aria-label="Afficher les conversations" aria-controls="barre" aria-expanded="false">
           <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
         </button>
-        <svg class="h-5 w-5" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>
-        <h1 class="text-base font-semibold tracking-tight">Assistant TransAlpes</h1>
       </div>
       <button id="theme" type="button" class="btn btn-ghost h-10 w-10" aria-label="Changer de thème">
         <svg class="icon-sun h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
@@ -39,7 +46,7 @@
       </button>
     </header>
 
-    <main id="defilement" tabindex="0" aria-label="Messages" class="scroll-discret min-h-0 flex-1 overflow-y-auto"><div id="messages" class="mx-auto w-full max-w-3xl space-y-4 px-4 py-6" role="log" aria-live="polite" aria-label="Conversation">
+    <main id="defilement" tabindex="0" aria-label="Messages" class="scroll-discret min-h-0 flex-1 overflow-y-auto"><div id="messages" class="mx-auto w-full max-w-4xl space-y-4 px-4 py-6" role="log" aria-live="polite" aria-label="Conversation">
       <section id="accueil" class="space-y-3 text-center">
         <p class="text-lg font-semibold">Posez votre question</p>
         <p class="text-sm text-muted-foreground">Règles et délais du corpus, tarifs, commandes en retard, jours fériés.</p>
@@ -52,21 +59,21 @@
     </div></main>
 
     <form id="formulaire" class="border-t p-3" autocomplete="off">
-      <div class="mx-auto flex w-full max-w-3xl items-end gap-2">
+      <div class="mx-auto flex w-full max-w-4xl items-end gap-2">
         <label for="question" class="sr-only">Votre question</label>
         <textarea id="question" rows="1" maxlength="2000" class="textarea" placeholder="Votre question…" required></textarea>
         <button id="envoyer" type="submit" class="btn btn-primary h-11 w-11 shrink-0" aria-label="Envoyer">
           <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.03 15.76a3 3 0 0 0-1.8-1.8l-5.71-2.08a1 1 0 0 1 .1-1.8l17-7a1 1 0 0 1 1.3 1.3l-7 17a1 1 0 0 1-1.86-.04z"/><path d="M20.7 3.3 9.34 14.66"/></svg>
         </button>
       </div>
-      <p class="mx-auto mt-2 w-full max-w-3xl text-xs text-muted-foreground">Entrée envoie, Maj+Entrée ajoute une ligne. Les réponses peuvent contenir des erreurs : vérifiez les sources.</p>
+      <p class="mx-auto mt-2 w-full max-w-4xl text-xs text-muted-foreground">Entrée envoie, Maj+Entrée ajoute une ligne. Les réponses peuvent contenir des erreurs : vérifiez les sources.</p>
     </form>
     </div>
   </div>
 
   <template id="tpl-message">
     <article class="message flex">
-      <div class="bulle max-w-[85%] space-y-2 rounded-lg border px-3 py-2 text-sm">
+      <div class="bulle max-w-[90%] space-y-2 rounded-lg px-3 py-2 text-sm">
         <div class="texte space-y-2 break-words text-sm leading-relaxed"></div>
         <ul class="sources flex flex-wrap gap-1.5" aria-label="Sources"></ul>
         <details class="trace text-xs">
@@ -95,7 +102,7 @@
 
   <template id="tpl-attente">
     <article class="message flex" aria-label="Réponse en cours">
-      <div class="bulle flex items-center gap-2 rounded-lg border px-3 py-2 text-sm text-muted-foreground">
+      <div class="bulle flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted-foreground">
         <svg class="h-4 w-4 animate-spin" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
         <span>L'agent réfléchit…</span>
       </div>
@@ -104,7 +111,7 @@
 
   <template id="tpl-erreur">
     <article class="message flex" role="alert">
-      <div class="bulle flex max-w-[85%] items-start gap-2 rounded-lg border border-destructive px-3 py-2 text-sm text-destructive">
+      <div class="bulle flex max-w-[90%] items-start gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
         <svg class="mt-0.5 h-4 w-4 shrink-0" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
         <p class="texte break-words"></p>
       </div>

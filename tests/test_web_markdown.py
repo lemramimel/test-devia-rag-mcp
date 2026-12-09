@@ -181,7 +181,7 @@ def test_l_entete_est_hors_de_la_colonne_centree():
     entete = re.search(r"<header\b[^>]*>", html).group(0)
     assert "max-w-" not in entete and "w-full" in entete
     avant = html[: html.index("<header")]
-    assert "max-w-3xl" not in avant  # aucun conteneur étroit ne l'enveloppe
+    assert "max-w-4xl" not in avant  # aucun conteneur étroit ne l'enveloppe
 
 
 def test_le_defilement_est_sur_un_conteneur_pleine_largeur():
@@ -189,7 +189,7 @@ def test_le_defilement_est_sur_un_conteneur_pleine_largeur():
     main = re.search(r"<main\b[^>]*>", html).group(0)
     assert "overflow-y-auto" in main and "max-w-" not in main
     messages = re.search(r'<div id="messages"[^>]*>', html).group(0)
-    assert "max-w-3xl" in messages and "overflow-y-auto" not in messages
+    assert "max-w-4xl" in messages and "overflow-y-auto" not in messages
 
 
 def test_barre_de_defilement_fine_et_discrete():
