@@ -3,9 +3,9 @@
 from decimal import Decimal
 
 import pytest
-from mcp_server.pricing import ToolInputError
 
 from mcp_server import pricing
+from mcp_server.pricing import ToolInputError
 
 
 def total(**kw) -> Decimal:
@@ -68,7 +68,7 @@ def test_colis_volumineux_inclut_le_rendez_vous():
 
 
 def test_somme_des_dimensions_declenche_le_volumineux():
-    q = pricing.shipping_cost(zone=1, weight_kg=8, length_cm=100, width_cm=100, height_cm=50)
+    q = pricing.shipping_cost(zone=1, weight_kg=8, length_cm=120, width_cm=120, height_cm=10)
     assert q.bulky_eur == Decimal("15.00")
 
 
