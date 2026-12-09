@@ -22,6 +22,7 @@ GRILLE: list[tuple[Decimal, tuple[str, str, str, str]]] = [
 POIDS_MAX_KG = Decimal(50)
 DIVISEUR_VOLUMETRIQUE = 5000
 EXPRESS = Decimal("0.40")
+FROID = Decimal("0.35")
 CARBURANT = Decimal("0.085")
 RENDEZ_VOUS = Decimal("4.50")
 VOLUMINEUX = Decimal("15.00")
@@ -100,6 +101,7 @@ def shipping_cost(
     height_cm: float | None = None,
     destination_country: str | None = None,
     customs_lines: int = 1,
+    temperature_controlled: bool = False,
 ) -> ShippingQuote:
     if zone not in (1, 2, 3, 4):
         raise ToolInputError("zone doit valoir 1, 2, 3 ou 4 (voir la grille tarifaire).")
@@ -111,6 +113,8 @@ def shipping_cost(
         raise ToolInputError("declared_value_eur ne peut pas être négative.")
     if valeur > VALEUR_DECLAREE_MAX:
         raise ToolInputError("declared_value_eur dépasse le maximum de 10 000 € par colis.")
+    if temperature_controlled and zone not in (1, 2):
+        raise ToolInputError("Le service TransAlpes Froid n'existe qu'en zone 1 et en zone 2.")
     if customs_lines < 1:
         raise ToolInputError("customs_lines doit être au moins 1.")
 
@@ -126,6 +130,10 @@ def shipping_cost(
             raise ToolInputError("Les dimensions doivent être strictement positives.")
         volumetrique = Decimal(math.ceil(L * W * H / DIVISEUR_VOLUMETRIQUE))
         facture = max(poids, volumetrique)
+        if max(L, W, H) > 200:
+            raise ToolInputError(
+                "Plus grande dimension au-delà de 200 cm : envoi en palette sur devis."
+            )
         volumineux = max(L, W, H) > 120 or L + W + H >= 250
 
     if facture > POIDS_MAX_KG:
@@ -135,7 +143,11 @@ def shipping_cost(
         )
     base = next(Decimal(prix[zone - 1]) for borne, prix in GRILLE if facture <= borne)
 
-    transport = _q(base * (1 + EXPRESS)) if express else base
+    # Le froid s'ajoute à l'express (coefficient 1,75) et l'impose.
+    majoration = (EXPRESS if express or temperature_controlled else 0) + (
+        FROID if temperature_controlled else 0
+    )
+    transport = _q(base * (1 + majoration)) if majoration else base
     carburant = _q(transport * CARBURANT)
     bulky = VOLUMINEUX if volumineux else Decimal("0.00")
     rdv = RENDEZ_VOUS if appointment and not volumineux else Decimal("0.00")

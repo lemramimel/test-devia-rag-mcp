@@ -184,3 +184,38 @@ def test_devise_inconnue_liste_les_devises_prises_en_charge():
 def test_montant_negatif_refuse():
     with pytest.raises(ToolInputError):
         pricing.convert_currency(amount=-1, from_currency="EUR", to_currency="CHF")
+
+
+# --- correctifs de relecture ----------------------------------------------------
+
+
+def test_plus_de_200_cm_palette_sur_devis():
+    with pytest.raises(ToolInputError, match="devis"):
+        pricing.shipping_cost(zone=1, weight_kg=8, length_cm=201, width_cm=5, height_cm=5)
+    q = pricing.shipping_cost(zone=1, weight_kg=8, length_cm=200, width_cm=5, height_cm=5)
+    assert q.bulky_eur == Decimal("15.00")
+
+
+@pytest.mark.parametrize(
+    ("dims", "volumineux"),
+    [((120, 10, 10), False), ((121, 10, 10), True), ((120, 120, 9), False), ((120, 120, 10), True)],
+)
+def test_bornes_du_colis_volumineux(dims, volumineux):
+    q = pricing.shipping_cost(zone=1, weight_kg=8, length_cm=dims[0], width_cm=dims[1],
+                              height_cm=dims[2])
+    assert (q.bulky_eur == Decimal("15.00")) is volumineux
+
+
+def test_temperature_dirigee_coefficient_1_75():
+    q = pricing.shipping_cost(zone=1, weight_kg=8, temperature_controlled=True)
+    assert q.transport_eur == Decimal("15.58")  # 8,90 x 1,75 = 15,575
+
+
+@pytest.mark.parametrize("zone", [3, 4])
+def test_temperature_dirigee_zones_1_et_2_seulement(zone):
+    with pytest.raises(ToolInputError, match="zone"):
+        pricing.shipping_cost(zone=zone, weight_kg=8, temperature_controlled=True)
+
+
+def test_vraie_demi_valeur_arrondie_vers_le_haut():
+    assert pricing.apply_discount(amount_eur=0.05, percent=10).discount_eur == Decimal("0.01")

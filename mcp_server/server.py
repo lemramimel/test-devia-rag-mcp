@@ -100,6 +100,9 @@ def create_server(timeout_s: float | None = None) -> FastMCP:
             int,
             Field(ge=1, description="Lignes tarifaires douanières (zone 4, Suisse) ; 3 incluses."),
         ] = 1,
+        temperature_controlled: Annotated[
+            bool, Field(description="TransAlpes Froid, 2 à 8 °C, zones 1 et 2 : +35 %, en express.")
+        ] = False,
     ) -> pricing.ShippingQuote:
         return await executer(
             "calculer_frais_expedition",
@@ -114,6 +117,7 @@ def create_server(timeout_s: float | None = None) -> FastMCP:
             height_cm=height_cm,
             destination_country=destination_country,
             customs_lines=customs_lines,
+            temperature_controlled=temperature_controlled,
         )
 
     @mcp.tool(
