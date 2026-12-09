@@ -4,7 +4,7 @@
 
 ## Colis volumineux
 
-Un colis dont la plus grande dimension dépasse 120 cm, sans dépasser 200 cm, est accepté avec un supplément de 15,00 € (voir le document de tarifs). Il est livré sur rendez-vous uniquement, par un livreur équipé d'un hayon ; le supplément rendez-vous est inclus dans les 15,00 €. Au-delà de 200 cm ou de 50 kg, l'envoi passe en palette sur devis.
+Un colis dont la plus grande dimension dépasse 120 cm, ou dont la somme des trois dimensions atteint 250 cm, sans dépasser 200 cm sur la plus grande dimension, est accepté avec un supplément de 15,00 € (voir le document de tarifs). Il est livré sur rendez-vous uniquement, par un livreur équipé d'un hayon ; le supplément rendez-vous est inclus dans les 15,00 €. Au-delà de 200 cm ou de 50 kg, l'envoi passe en palette sur devis.
 
 ## Colis fragiles
 

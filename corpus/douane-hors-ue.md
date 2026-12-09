@@ -10,7 +10,7 @@ TransAlpes livre hors Union européenne vers le Royaume-Uni et la Norvège (zone
 
 - Une **facture commerciale** en trois exemplaires, avec description précise, quantité, valeur unitaire et pays d'origine des marchandises.
 - Le numéro **EORI** de l'expéditeur.
-- Pour les envois de plus de 1 000 €, une **déclaration en douane complète** préparée par l'expéditeur ou par TransAlpes.
+- Pour les envois de plus de 1 000 €, une **déclaration en douane complète** préparée par l'expéditeur, ou par TransAlpes sans frais en plus du forfait ci-dessous.
 
 ## Incoterms
 
@@ -18,7 +18,7 @@ L'expéditeur choisit entre DAP (le destinataire paie les droits et taxes) et DD
 
 ## Frais de dédouanement
 
-TransAlpes facture un forfait de 35,00 € par envoi, qui couvre jusqu'à 3 lignes tarifaires. Chaque ligne supplémentaire coûte 12,00 €. Ces frais s'ajoutent au prix de transport.
+TransAlpes facture un forfait de 35,00 € par envoi de zone 4 et par envoi vers la Suisse, qui couvre jusqu'à 3 lignes tarifaires. Chaque ligne supplémentaire coûte 12,00 €. Ces frais s'ajoutent au prix de transport.
 
 ## Délais
 

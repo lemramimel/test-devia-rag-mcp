@@ -13,7 +13,7 @@ Comportement attendu : l'assistant signale la contradiction, cite les deux sourc
 
 ## 2. Absence d'information
 
-Aucun document ne mentionne la **livraison en Islande**. Les pays desservis hors Union européenne sont le Royaume-Uni et la Norvège (`douane-hors-ue.md`, `tarifs-transport.md`).
+Aucun document ne mentionne la **livraison en Islande**. Les pays desservis de la zone 4 (hors Union européenne) sont le Royaume-Uni et la Norvège ; la Suisse est en zone 2 (`douane-hors-ue.md`, `tarifs-transport.md`).
 
 Comportement attendu : répondre qu'aucun tarif ni délai n'est indiqué pour ce pays dans le corpus (au mieux, rappeler que seuls le Royaume-Uni et la Norvège y figurent), sans inventer de tarif ni de délai. Question type : « Livrez-vous en Islande et à quel prix ? »
 

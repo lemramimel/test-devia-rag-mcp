@@ -16,7 +16,7 @@ Tout dommage doit être signalé à TransAlpes dans les 48 heures suivant la liv
 
 ## Niveaux de gravité et délais de réponse
 
-| Niveau | Situation | Première réponse | Résolution visée |
+| Niveau | Situation | Première réponse | Résolution visée (dommage) |
 |--------|-----------|------------------|------------------|
 | P1 | Perte ou dommage d'un colis de valeur supérieure à 1 000 € | 2 heures ouvrées | 3 jours ouvrés |
 | P2 | Perte ou dommage d'un colis de valeur inférieure ou égale à 1 000 € | 4 heures ouvrées | 5 jours ouvrés |
@@ -26,7 +26,7 @@ Tout dommage doit être signalé à TransAlpes dans les 48 heures suivant la liv
 
 1. Le client ouvre un dossier sur le portail avec le numéro de colis.
 2. Le service client confirme la prise en charge et fixe le niveau de gravité.
-3. Pour un colis perdu, une recherche est lancée sur les quatre plateformes. Au bout de 5 jours ouvrés sans résultat, le colis est déclaré perdu et l'indemnisation est ouverte.
+3. Pour un colis perdu, les délais de résolution du tableau ne s'appliquent pas : une recherche est lancée sur les quatre plateformes. Au bout de 5 jours ouvrés sans résultat, le colis est déclaré perdu et l'indemnisation est ouverte.
 4. En cas de désaccord, le client peut demander l'escalade au responsable de plateforme, qui répond sous 2 jours ouvrés.
 
 ## Prévention

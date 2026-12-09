@@ -23,7 +23,7 @@ TransAlpes vise 97 % des colis livrés dans le délai engagé, mesuré chaque mo
 
 - **Livraison standard** : 10 % du prix de transport remboursé par jour ouvré de retard, plafonné à 50 % du prix de transport.
 - **Livraison express** : si le colis est livré avec plus d'un jour ouvré de retard, le supplément express est remboursé en totalité, en plus de la pénalité standard.
-- Le prix de transport s'entend hors supplément carburant et hors options.
+- Le prix de transport s'entend au prix de grille (étape 1 du calcul), hors majoration express, hors supplément carburant et hors options.
 
 ## Exclusions
 

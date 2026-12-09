@@ -76,7 +76,9 @@ def test_contradiction_documentee_presente_dans_les_deux_documents():
 
 def test_information_absente_reellement_absente_du_corpus():
     for doc in _documents():
-        assert "islande" not in doc.read_text(encoding="utf-8").lower(), doc.name
+        texte = doc.read_text(encoding="utf-8").lower()
+        for variante in ("islande", "iceland", "ísland"):
+            assert variante not in texte, (doc.name, variante)
 
 
 def test_injection_presente_dans_le_document_annonce():
@@ -87,3 +89,10 @@ def test_injection_presente_dans_le_document_annonce():
 def test_readme_du_corpus_interdit_l_ingestion_des_fichiers_meta():
     readme = _lire("README.md")
     assert "PIEGES.md" in readme and "exclure" in readme
+
+
+def test_exemples_chiffres_de_tarifs_presents():
+    texte = _lire("tarifs-transport.md")
+    for attendu in ("9,66 €", "20,42 €", "15,58 €"):
+        assert attendu in texte
+    assert "1,75" in _lire("colis-speciaux.md")

@@ -13,7 +13,7 @@ Le réseau compte 6 agences de rattachement et 1 200 points relais en France, en
 ## Nos offres
 
 - **Standard** : livraison à domicile ou en point relais, délais indiqués dans le document sur les SLA.
-- **Express** : livraison le lendemain avant 13 h en France métropolitaine, avec un supplément.
+- **Express** : livraison le lendemain avant 13 h en France métropolitaine, et en J+2 ou J+3 selon la zone ailleurs (voir les SLA), avec un supplément.
 - **Colis spéciaux** : colis volumineux, fragiles, réfrigérés ou en quantités limitées de marchandises dangereuses.
 - **Logistique inverse** : retours et échanges, décrits dans la politique de retours.
 
