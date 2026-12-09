@@ -66,6 +66,10 @@ produit un message qui cite son nom.
 
 ## Ingestion du corpus (RAG)
 
+Formats lus dans `corpus/` (un seul niveau, sans sous-dossier) : Markdown, texte brut, HTML,
+Word (`.docx`) et PDF avec couche texte. Le corpus fourni est en Markdown parce qu'il est fictif et
+écrit pour l'exercice ; les autres formats sont ceux qu'on rencontre en entreprise.
+
 ```bash
 uv run python -m src.ingest              # découpe, vectorise (OpenRouter) et indexe corpus/
 uv run python -m src.ingest --rebuild    # repart d'un index vide
@@ -76,6 +80,30 @@ texte), donc relancer n'ajoute rien, ne recalcule que les chunks dont le texte c
 chevauchement) et supprime ceux qui ont disparu. Elle affiche
 un résumé (documents, chunks nouveaux, inchangés, supprimés). `README.md` et `PIEGES.md` du corpus
 ne sont jamais indexés.
+
+### Formats et sections
+
+Chaque format est converti en sections `(étiquette, texte)` par `src/rag/loaders.py`, puis passe par
+le même chunking : les citations restent de la forme `[fichier.ext › section]`.
+
+| Format | Sections |
+|---|---|
+| `.md` | titres `#` (comportement historique, chunks identiques) |
+| `.html`, `.htm` | titres `h1`-`h6` ; tableaux gardés en lignes `\| a \| b \|` |
+| `.docx` | styles « Titre n » (reconnus aussi par leur nom dans `styles.xml`, ou niveau de plan) |
+| `.pdf` | signets du PDF s'il y en a, sinon une section « Page n » par page |
+| `.txt` | une seule section, nommée d'après le fichier (les `#` restent du texte) |
+
+Ce qu'un lecteur ne voit pas n'est jamais extrait : scripts, styles, commentaires HTML, éléments
+`hidden`, `aria-hidden`, `<dialog>` fermé, styles en ligne qui cachent (`display:none`,
+`font-size:0`, `opacity:0`, texte repoussé hors de l'écran), texte masqué de Word (propriété, style
+de paragraphe ou de caractère, taille nulle). Les caractères invisibles (caractères « balises », sélecteurs de variation, sens d'écriture, largeur nulle) sont retirés de tous les formats, Markdown compris. Le HTML mal fermé (cellules, rangées, `<head>`, listes) est interprété comme le ferait un navigateur. Ce qui n'est pas détecté : une classe CSS définie
+ailleurs, du texte de la couleur du fond, tout le texte caché d'un PDF ; la neutralisation des
+extraits à la réponse reste la défense de dernier recours. Un fichier inutilisable (PDF chiffré
+ou scanné sans texte, archive corrompue, format inconnu, fichier vide) est ignoré avec sa raison ; il
+n'arrête pas les autres et apparaît dans le résumé (`ignoré : nom (raison)`). Bornes : 20 Mo par
+fichier, 300 pages par PDF, 20 Mo décompressés par partie d'un `.docx`, 512 niveaux d'imbrication HTML,
+`DOCTYPE` et entités XML refusés, liens symboliques hors du dossier ignorés.
 
 ### Choix techniques
 
@@ -91,6 +119,16 @@ ne sont jamais indexés.
   similarité cosinus. Le texte des chunks est conservé dans l'index pour la recherche lexicale.
 
 ### Limites connues
+
+- **Pas d'OCR** : un PDF scanné (images) est refusé. Un PDF sans signets est découpé par page, pas
+  par titre : ses titres ne sont pas reconnus. Les images, notes de bas de page et en-têtes ne sont pas
+  extraits. Le texte caché d'un PDF (blanc sur blanc, corps nul) ne peut pas être distingué du reste ;
+  la défense contre l'injection s'applique ensuite comme pour tout extrait.
+- Un fichier qui devient illisible (ex. PDF remplacé par un scan) est signalé comme ignoré, et ses
+  chunks sont retirés de l'index à la réindexation : l'index reflète ce qui est lisible aujourd'hui.
+- Pas d'import de fichiers depuis l'interface web : on dépose les documents dans `corpus/` et on
+  relance `python -m src.ingest`. Deux fichiers de même nom et d'extensions différentes (`a.pdf`,
+  `a.docx`) restent distincts (l'extension fait partie de la citation).
 
 - Le mode embarqué verrouille le dossier : un seul processus à la fois l'ouvre.
 - Les embeddings sont tous calculés avant la première écriture : une panne du fournisseur laisse

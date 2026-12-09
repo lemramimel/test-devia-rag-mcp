@@ -1,8 +1,13 @@
-"""Découpage du Markdown en chunks : par sections, puis par taille avec chevauchement."""
+"""Découpage des documents en chunks : par sections, puis par taille avec chevauchement."""
 
+import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path
+
+from src.rag.loaders import SUPPORTED_SUFFIXES, DocumentError, Section, load_sections
+
+log = logging.getLogger(__name__)
 
 # Fichiers qui décrivent le corpus : ils ne font pas partie des connaissances.
 EXCLUDED_FILES = frozenset({"README.md", "PIEGES.md"})
@@ -26,10 +31,31 @@ class Chunk:
         return f"{self.section}\n\n{self.text}"
 
 
+@dataclass(frozen=True)
+class Skipped:
+    """Un fichier du dossier qui n'a pas été indexé, et la raison (sans détail interne)."""
+
+    file: str
+    reason: str
+
+
+@dataclass(frozen=True)
+class CorpusChunks:
+    chunks: list[Chunk]
+    skipped: tuple[Skipped, ...]
+
+
 def chunk_markdown(
     file: str, markdown: str, max_chars: int = 1000, overlap: int = 150
 ) -> list[Chunk]:
-    """Découpe un document : une section = un ou plusieurs chunks de `max_chars` au plus.
+    """Découpe un document Markdown, voir `chunk_sections`."""
+    return chunk_sections(file, markdown_sections(file, markdown), max_chars, overlap)
+
+
+def chunk_sections(
+    file: str, sections: list[Section], max_chars: int = 1000, overlap: int = 150
+) -> list[Chunk]:
+    """Découpe des sections : une section = un ou plusieurs chunks de `max_chars` au plus.
 
     Un chunk de repli reprend la fin du précédent (`overlap` caractères, sur une limite de mot)
     pour ne pas couper une idée en deux. Les tableaux restent entiers quand ils tiennent.
@@ -37,7 +63,7 @@ def chunk_markdown(
     if max_chars <= 0 or overlap < 0 or overlap >= max_chars:
         raise ValueError("il faut 0 <= overlap < max_chars")
     chunks: list[Chunk] = []
-    for section, body in _sections(file, markdown):
+    for section, body in sections:
         units = [piece for block in _blocks(body) for piece in _split_block(block, max_chars)]
         for text in _pack(units, max_chars, overlap):
             chunks.append(Chunk(file, section, len(chunks), text))
@@ -50,27 +76,57 @@ def chunk_corpus(
     overlap: int = 150,
     exclude: frozenset[str] = EXCLUDED_FILES,
 ) -> list[Chunk]:
-    """Découpe tous les documents Markdown d'un dossier, dans l'ordre alphabétique."""
+    """Découpe tous les documents d'un dossier ; les fichiers inutilisables sont ignorés."""
+    return chunk_corpus_detail(corpus_dir, max_chars, overlap, exclude).chunks
+
+
+def chunk_corpus_detail(
+    corpus_dir: Path | str,
+    max_chars: int = 1000,
+    overlap: int = 150,
+    exclude: frozenset[str] = EXCLUDED_FILES,
+) -> CorpusChunks:
+    """Découpe les documents d'un dossier (ordre alphabétique, sans sous-dossiers).
+
+    Un fichier illisible ou d'un format inconnu n'arrête pas les autres : il figure dans
+    `skipped` avec sa raison. Les fichiers cachés et ceux de `exclude` sont passés sous silence.
+    """
     corpus_dir = Path(corpus_dir)
     if not corpus_dir.is_dir():
         raise FileNotFoundError(f"corpus introuvable : {corpus_dir}")
     exclus = {nom.lower() for nom in exclude}
+    racine = corpus_dir.resolve()
     fichiers = sorted(
         p
         for p in corpus_dir.iterdir()
-        if p.suffix.lower() == ".md" and p.is_file() and p.name.lower() not in exclus
+        if p.is_file()
+        and not p.name.startswith(".")
+        and p.name.lower() not in exclus
+        and p.resolve().is_relative_to(racine)  # pas de lien vers un fichier hors du dossier
     )
-    if not fichiers:
-        raise ValueError(f"aucun document Markdown à indexer dans {corpus_dir}")
     chunks: list[Chunk] = []
+    ignores: list[Skipped] = []
     for path in fichiers:
-        chunks.extend(
-            chunk_markdown(path.name, path.read_text(encoding="utf-8-sig"), max_chars, overlap)
+        try:
+            if path.suffix.lower() not in SUPPORTED_SUFFIXES:
+                raise DocumentError(
+                    f"format non pris en charge ({path.suffix or 'sans extension'})"
+                )
+            chunks.extend(chunk_sections(path.name, load_sections(path), max_chars, overlap))
+        except DocumentError as exc:
+            log.warning("document ignoré", extra={"file": path.name, "reason": str(exc)})
+            ignores.append(Skipped(path.name, str(exc)))
+    if not chunks:
+        raisons = " ; ".join(f"{s.file} : {s.reason}" for s in ignores[:5])
+        raise ValueError(
+            f"aucun document à indexer dans {corpus_dir} (aucun contenu exploitable"
+            + (f" : {raisons}" if raisons else "")
+            + ")"
         )
-    return chunks
+    return CorpusChunks(chunks, tuple(ignores))
 
 
-def _sections(file: str, markdown: str) -> list[tuple[str, str]]:
+def markdown_sections(file: str, markdown: str) -> list[tuple[str, str]]:
     """Découpe selon les titres ; l'étiquette est le chemin des titres : « Doc › Section »."""
     sections: list[tuple[str, str]] = []
     pile: list[tuple[int, str]] = []
