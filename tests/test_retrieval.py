@@ -1,8 +1,8 @@
 import pytest
-from src.rag.errors import RagError
-from src.rag.retrieval import BM25, Retriever, rrf_fuse, tokenize
 
 from src.ingest import run_ingest
+from src.rag.errors import RagError
+from src.rag.retrieval import BM25, Retriever, rrf_fuse, tokenize
 from tests.conftest import BagEmbedder
 
 DOCS = {
@@ -159,3 +159,10 @@ def test_question_vide_refusee(index):
 def test_index_absent_ou_vide_erreur_claire(tmp_path):
     with pytest.raises(RagError, match="ingest"):
         Retriever.from_index(tmp_path / "vide", lambda m: BagEmbedder(m))
+
+
+def test_index_verrouille_par_un_autre_processus_erreur_claire(index):
+    from src.rag.store import VectorStore
+
+    with VectorStore(index), pytest.raises(RagError, match="verrouill"):
+        Retriever.from_index(index, lambda m: BagEmbedder(m))
