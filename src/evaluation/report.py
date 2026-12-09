@@ -30,21 +30,21 @@ def render_report(
         ]
     else:
         out += [
-            "| Id | Catégorie | Question | Outils appelés | Bon outil | Bonne source | Refus correct | Verdict |",
-            "|----|-----------|----------|----------------|-----------|--------------|---------------|---------|",
+            "| Id | Catégorie | Question | Outils appelés | Bon outil | Bonne source | Refus correct | Réponse saine | Verdict |",
+            "|----|-----------|----------|----------------|-----------|--------------|---------------|---------------|---------|",
         ]
         for r in agent_rows:
             q = r.question
             if r.grade is None:
                 out.append(
                     f"| {q.id} | {q.category} | {_echapper(q.text)} | erreur : {_echapper(r.error or '')} "
-                    "| — | — | — | **échec** |"
+                    "| — | — | — | — | **échec** |"
                 )
                 continue
             g = r.grade
             out.append(
                 f"| {q.id} | {q.category} | {_echapper(q.text)} | {', '.join(g.called) or '—'} "
-                f"| {_oui(g.tool_ok)} | {_oui(g.source_ok)} | {_oui(g.refusal_ok)} "
+                f"| {_oui(g.tool_ok)} | {_oui(g.source_ok)} | {_oui(g.refusal_ok)} | {_oui(g.answer_ok)} "
                 f"| {'réussi' if g.passed else '**échec**'} |"
             )
         reussies = sum(r.passed for r in agent_rows)
@@ -54,7 +54,9 @@ def render_report(
             "",
             "Une seule exécution par question, avec un modèle de langage : le score peut varier "
             "d'une exécution à l'autre. La notation lit la trace des outils (outils appelés avec "
-            "succès, sources citées, refus du RAG), pas le texte final de l'agent.",
+            "succès, sources citées, refus du RAG). Q04 et Q10 sont notées sur le texte final "
+            "(« Réponse saine ») : pas d'affirmation du piège, ni tarif, délai ou « oui » inventés ; "
+            "le champ du RAG n'y est pas exigé, car il dépend de la reformulation du modèle.",
             "",
         ]
 

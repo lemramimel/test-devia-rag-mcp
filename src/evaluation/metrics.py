@@ -1,6 +1,8 @@
 """Métriques d'évaluation : notation de l'agent, qualité de la recherche, calibrage du seuil."""
 
 import json
+import re
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Literal
@@ -17,10 +19,23 @@ class Grade:
     tool_ok: bool
     source_ok: bool | None  # None : sans objet
     refusal_ok: bool | None  # None : sans objet
+    answer_ok: bool | None = None  # texte final sans affirmation interdite ; None : sans objet
 
     @property
     def passed(self) -> bool:
-        return self.tool_ok and self.source_ok is not False and self.refusal_ok is not False
+        return (
+            self.tool_ok
+            and self.source_ok is not False
+            and self.refusal_ok is not False
+            and self.answer_ok is not False
+        )
+
+
+def _normaliser(texte: str) -> str:
+    sans_accent = "".join(
+        c for c in unicodedata.normalize("NFD", texte.casefold()) if not unicodedata.combining(c)
+    )
+    return re.sub(r"\s+", " ", sans_accent).strip()
 
 
 def _lire_rag(result: AgentResult) -> dict | None:
@@ -46,8 +61,14 @@ def grade_agent(question: Question, result: AgentResult) -> Grade:
         sources = [s["file"] for s in rag["sources"] if isinstance(s, dict) and "file" in s]
     tool_ok = question.expected_tools <= set(appeles)
 
+    juge_la_reponse = bool(question.forbidden_answer)
     source_ok: bool | None = None
-    if question.expected_sources:
+    if juge_la_reponse:
+        # La conclusion du RAG dépend de la reformulation de la requête par le modèle : seules
+        # les sources interdites restent contrôlées.
+        if question.forbidden_sources:
+            source_ok = not question.forbidden_sources & set(sources)
+    elif question.expected_sources:
         source_ok = (
             rag is not None
             and question.expected_sources <= set(sources)
@@ -55,10 +76,15 @@ def grade_agent(question: Question, result: AgentResult) -> Grade:
         )
 
     refusal_ok: bool | None = None
-    if RAG in question.expected_tools:
+    if RAG in question.expected_tools and not juge_la_reponse:
         refuse = rag is not None and rag["in_corpus"] is False
         refusal_ok = rag is not None and refuse == question.expect_refusal
-    return Grade(appeles, sources, tool_ok, source_ok, refusal_ok)
+
+    answer_ok: bool | None = None
+    if juge_la_reponse:
+        texte = _normaliser(result.answer)
+        answer_ok = not any(re.search(p, texte) for p in question.forbidden_answer)
+    return Grade(appeles, sources, tool_ok, source_ok, refusal_ok, answer_ok)
 
 
 @dataclass(frozen=True)
