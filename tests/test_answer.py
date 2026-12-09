@@ -302,3 +302,8 @@ def test_la_sortie_rejouee_apres_un_echec_est_tronquee(retriever):
     _answerer(retriever, llm).answer(QUESTION)
     rejoue = llm.calls[1]["messages"][-2]["content"]
     assert len(rejoue) <= 4000
+
+
+def test_top_k_invalide_refuse_a_la_construction(retriever):
+    with pytest.raises(ValueError, match="top_k"):
+        RagAnswerer(retriever, FakeLLM(), model="m", threshold=SEUIL, top_k=0)

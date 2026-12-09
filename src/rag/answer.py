@@ -86,6 +86,8 @@ class RagAnswerer:
     def __init__(self, retriever: Retriever, llm: Any, model: str, threshold: float, top_k: int):
         if not 0.0 <= threshold <= 1.0:  # refuse aussi NaN
             raise ValueError("le seuil doit être compris entre 0 et 1")
+        if top_k < 1:
+            raise ValueError("top_k doit être positif")
         self._retriever = retriever
         self._llm = llm
         self._model = model

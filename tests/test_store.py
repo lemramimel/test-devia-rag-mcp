@@ -1,6 +1,6 @@
 import pytest
 
-from src.rag.store import VectorStore
+from src.rag.store import INDEX_SCHEMA, VectorStore
 
 
 def _item(i: int, dim: int = 3):
@@ -89,7 +89,7 @@ def test_dimension_incoherente_entre_meta_et_collection_traitee_comme_absente(tm
     with VectorStore(tmp_path / "idx") as store:
         store.reset("m/x", dim=3)
     meta = tmp_path / "idx" / "meta.json"
-    meta.write_text(json.dumps({"embedding_model": "m/x", "dimension": 7}))
+    meta.write_text(json.dumps({"embedding_model": "m/x", "dimension": 7, "schema": INDEX_SCHEMA}))
     with VectorStore(tmp_path / "idx") as store:
         assert store.model is None
 

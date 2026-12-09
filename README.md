@@ -86,6 +86,7 @@ en même temps ; l'injection de prompt n'est atténuée que par le prompt (défe
 - Le BM25 retire le « s » final par heuristique (« temps » devient « temp »), sans effet sur le
   classement puisque la requête et les documents sont traités de la même façon.
 - Un index créé avant l'ajout des préfixes d'embeddings est reconnu comme ancien format et
-  reconstruit par `python -m src.ingest`.
+  reconstruit par `python -m src.ingest`, avec le modèle principal même si l'ancien index utilisait
+  le modèle de repli.
 
 (le reste du README sera complété ticket par ticket)
