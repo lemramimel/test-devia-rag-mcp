@@ -90,3 +90,23 @@ en même temps ; l'injection de prompt n'est atténuée que par le prompt (défe
   le modèle de repli.
 
 (le reste du README sera complété ticket par ticket)
+
+## Serveur MCP : domaine calcul
+
+```bash
+uv run python -m mcp_server     # serveur stdio, sans clé OpenRouter ni .env
+```
+
+Serveur FastMCP (SDK `mcp` épinglé `<2`, où `FastMCP` existe) avec trois outils : `calculer_frais_expedition`
+(grille par zone et poids facturé, express, froid, rendez-vous, assurance, colis volumineux, dédouanement,
+règles et arrondis de `corpus/tarifs-transport.md`), `appliquer_remise` et `convertir_devise`
+(taux fixes fictifs EUR, CHF, GBP, NOK, USD). La logique est dans `mcp_server/pricing.py`
+(`Decimal`, sans dépendance MCP) ; `mcp_server/server.py` n'expose que les schémas.
+
+- **Erreurs** : une entrée refusée (zone inconnue, poids au-delà de 50 kg → « palette sur devis »,
+  devise inconnue…) renvoie un message explicite au LLM ; une erreur interne n'expose aucune trace.
+- **Timeout** : 10 s par appel, réglable par `MCP_TOOL_TIMEOUT_S`. Le calcul tourne dans un pool de
+  threads dédié ; après timeout le thread n'est pas interrompu, seule la réponse l'est.
+
+Limites : taux de change fixes ; la zone n'est pas déduite du pays (le LLM la choisit ; dédouanement suisse seulement si `destination_country` vaut « Suisse ») ; les données
+renvoyées par les outils ne sont pas encore filtrées contre l'injection (ticket #11).

@@ -5,6 +5,7 @@ description = "Assistant RAG + serveur MCP, thème logistique TransAlpes"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "mcp>=1.2,<2",
     "openai>=3.66.0",
     "pydantic-settings>=2.6",
     "qdrant-client>=1.20.0",
