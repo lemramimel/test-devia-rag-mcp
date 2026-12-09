@@ -54,3 +54,65 @@ def test_la_cle_n_apparait_pas_dans_repr(monkeypatch):
     s = load_settings(env_file=None)
     assert "sk-secret-123" not in repr(s)
     assert "sk-secret-123" not in str(s)
+
+
+@pytest.mark.parametrize("valeur", ["0", "0.0", "1", "1.0"])
+def test_bornes_du_seuil_acceptees(monkeypatch, valeur):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    monkeypatch.setenv("RETRIEVAL_THRESHOLD", valeur)
+    assert 0.0 <= load_settings(env_file=None).retrieval_threshold <= 1.0
+
+
+def test_niveau_de_log_en_minuscules_accepte(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    monkeypatch.setenv("LOG_LEVEL", "debug")
+    assert load_settings(env_file=None).log_level == "DEBUG"
+
+
+def test_niveau_de_log_invalide_echoue(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    monkeypatch.setenv("LOG_LEVEL", "verbose")
+    with pytest.raises(ConfigError, match="LOG_LEVEL"):
+        load_settings(env_file=None)
+
+
+def test_message_d_erreur_sans_prefixe_pydantic(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    monkeypatch.setenv("RETRIEVAL_THRESHOLD", "1.5")
+    with pytest.raises(ConfigError) as exc:
+        load_settings(env_file=None)
+    assert "Value error" not in str(exc.value)
+
+
+def test_lecture_du_fichier_env(tmp_path):
+    fichier = tmp_path / ".env"
+    fichier.write_text("OPENROUTER_API_KEY=sk-fichier\nOPENROUTER_MODEL=depuis/fichier\n")
+    s = load_settings(env_file=str(fichier))
+    assert s.openrouter_api_key.get_secret_value() == "sk-fichier"
+    assert s.openrouter_model == "depuis/fichier"
+
+
+def test_env_example_synchronise_avec_settings(monkeypatch):
+    from pathlib import Path
+
+    from src.config import Settings
+
+    racine = Path(__file__).resolve().parent.parent
+    cles = {
+        ligne.split("=", 1)[0]
+        for ligne in (racine / ".env.example").read_text().splitlines()
+        if "=" in ligne and not ligne.startswith("#")
+    }
+    assert cles == {nom.upper() for nom in Settings.model_fields}
+
+
+def test_defauts_de_env_example_identiques_au_code(monkeypatch):
+    from pathlib import Path
+
+    from src.config import Settings
+
+    racine = Path(__file__).resolve().parent.parent
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    depuis_exemple = load_settings(env_file=str(racine / ".env.example"))
+    for nom in ("openrouter_model", "embedding_model", "retrieval_threshold", "log_level"):
+        assert getattr(depuis_exemple, nom) == Settings.model_fields[nom].default

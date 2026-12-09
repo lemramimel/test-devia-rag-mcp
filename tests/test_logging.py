@@ -1,7 +1,18 @@
 import json
 import logging
 
+import pytest
+
 from src.logging_setup import configure_logging, get_request_id, request_context
+
+
+@pytest.fixture(autouse=True)
+def _restaure_le_logger_racine():
+    racine = logging.getLogger()
+    handlers, niveau = list(racine.handlers), racine.level
+    yield
+    racine.handlers[:] = handlers
+    racine.setLevel(niveau)
 
 
 def _derniere_ligne(capsys) -> dict:
@@ -68,3 +79,13 @@ def test_configure_logging_est_idempotent(capsys):
     configure_logging("INFO")
     logging.getLogger("test").info("une fois")
     assert len(capsys.readouterr().err.strip().splitlines()) == 1
+
+
+def test_extra_ne_ecrase_pas_les_champs_reserves(capsys):
+    configure_logging("INFO")
+    with request_context("vrai-id"):
+        logging.getLogger("test").info("x", extra={"request_id": "faux", "level": "FAUX"})
+    ligne = _derniere_ligne(capsys)
+    assert ligne["request_id"] == "vrai-id"
+    assert ligne["level"] == "INFO"
+    assert ligne["extra_request_id"] == "faux"

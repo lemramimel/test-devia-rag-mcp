@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     openrouter_api_key: SecretStr
     openrouter_model: str = "anthropic/claude-sonnet-4.5"
     embedding_model: str = "openai/text-embedding-3-small"
+    # Similarité minimale (0 à 1, plus haut = plus proche) ; 0 désactive le seuil.
     retrieval_threshold: float = 0.35
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
@@ -50,7 +51,7 @@ def load_settings(env_file: str | None = ".env") -> Settings:
             if err["type"] == "missing":
                 lignes.append(f"{nom} : variable obligatoire manquante")
             else:
-                lignes.append(f"{nom} : {err['msg']}")
+                lignes.append(f"{nom} : {err['msg'].removeprefix('Value error, ')}")
         raise ConfigError(
             "Configuration invalide (voir .env.example) :\n- " + "\n- ".join(lignes)
         ) from None
