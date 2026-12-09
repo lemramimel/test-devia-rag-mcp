@@ -17,6 +17,7 @@ from src.logging_setup import configure_logging, request_context
 from src.rag.answer import RagAnswerer
 from src.rag.embeddings import OpenRouterEmbedder, make_openrouter_client
 from src.rag.errors import RagError
+from src.rag.rerank import OpenRouterReranker
 from src.rag.retrieval import Retriever
 
 log = logging.getLogger("agent")
@@ -31,8 +32,16 @@ async def build_agent(
     settings: Settings, on_trace: Callable[[ToolTrace], None]
 ) -> AsyncIterator[Agent]:
     client = make_openrouter_client(settings.openrouter_api_key.get_secret_value())
+    reranker = (
+        OpenRouterReranker(settings.openrouter_api_key.get_secret_value(), settings.rerank_model)
+        if settings.rerank_model
+        else None
+    )
     with Retriever.from_index(
-        settings.index_dir, lambda modele: OpenRouterEmbedder(client, modele)
+        settings.index_dir,
+        lambda modele: OpenRouterEmbedder(client, modele),
+        reranker,
+        settings.rerank_candidates,
     ) as retriever:
         answerer = RagAnswerer(
             retriever,

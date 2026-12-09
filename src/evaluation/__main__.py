@@ -25,6 +25,7 @@ from src.ingest import IngestError, run_ingest
 from src.logging_setup import configure_logging
 from src.rag.embeddings import Embedder, EmbeddingError, OpenRouterEmbedder, make_openrouter_client
 from src.rag.errors import RagError
+from src.rag.rerank import OpenRouterReranker, Reranker
 from src.rag.retrieval import Retriever
 
 SEUILS = [round(i * 0.05, 2) for i in range(17)]  # 0,00 à 0,80
@@ -45,6 +46,7 @@ def _evaluer_modele(
     corpus: str,
     settings: Settings,
     embedder_factory: Callable[[str], Embedder],
+    reranker: Reranker | None = None,
 ) -> ModelResult:
     """Construit l'index du modèle, puis compare les recherches et balaie les seuils."""
     resultat = ModelResult(modele)
@@ -58,9 +60,14 @@ def _evaluer_modele(
             settings.chunk_overlap,
             rebuild=True,
         )
-        with Retriever.from_index(index_dir, embedder_factory) as retriever:
+        with Retriever.from_index(
+            index_dir, embedder_factory, reranker, settings.rerank_candidates
+        ) as retriever:
             corpus_qs = _questions_du_corpus()
-            for nom, mode in (("dense", "dense"), ("hybride", "hybrid")):
+            modes = [("dense", "dense"), ("hybride", "hybrid")]
+            if reranker is not None:
+                modes.append(("hybride + reranking", "rerank"))
+            for nom, mode in modes:
                 resultat.scores[nom] = retrieval_metrics(
                     retriever, corpus_qs, mode, settings.retrieval_top_k
                 )
@@ -93,6 +100,7 @@ def main(
     env_file: str | None = ".env",
     embedder_factory: Callable[[str], Embedder] | None = None,
     agent_factory: AgentFactory | None = None,
+    reranker: Reranker | None = None,
 ) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m src.evaluation", description=__doc__.split("\n")[0]
@@ -113,6 +121,10 @@ def main(
     if embedder_factory is None:
         client = make_openrouter_client(settings.openrouter_api_key.get_secret_value())
         embedder_factory = lambda m: OpenRouterEmbedder(client, m)  # noqa: E731
+    if reranker is None and settings.rerank_model:
+        reranker = OpenRouterReranker(
+            settings.openrouter_api_key.get_secret_value(), settings.rerank_model
+        )
     corpus = args.corpus or settings.corpus_dir
     modeles = list(
         dict.fromkeys(m for m in (settings.embedding_model, settings.embedding_fallback_model) if m)
@@ -123,7 +135,7 @@ def main(
     with tempfile.TemporaryDirectory(prefix="transalpes-eval-") as tmp:
         racine = Path(tmp)
         resultats = [
-            _evaluer_modele(m, racine / f"index-{i}", corpus, settings, embedder_factory)
+            _evaluer_modele(m, racine / f"index-{i}", corpus, settings, embedder_factory, reranker)
             for i, m in enumerate(modeles)
         ]
         if not args.skip_agent:

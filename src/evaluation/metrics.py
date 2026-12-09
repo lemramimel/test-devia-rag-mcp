@@ -71,7 +71,7 @@ class RetrievalScore:
 def retrieval_metrics(
     retriever: Retriever,
     questions: Sequence[Question],
-    mode: Literal["hybrid", "dense"],
+    mode: Literal["hybrid", "dense", "rerank"],
     top_k: int,
 ) -> RetrievalScore:
     evaluables = [q for q in questions if q.expected_sources]

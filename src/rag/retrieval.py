@@ -1,5 +1,6 @@
 """Recherche hybride : dense (cosinus) + BM25 lexical, fusionnées par RRF."""
 
+import logging
 import math
 import re
 import unicodedata
@@ -10,7 +11,10 @@ from typing import Literal
 
 from src.rag.embeddings import Embedder, EmbeddingError
 from src.rag.errors import RagError
+from src.rag.rerank import Reranker, RerankError
 from src.rag.store import IndexLockedError, VectorStore
+
+log = logging.getLogger("rag")
 
 _MOTS_VIDES = frozenset(
     "le la les l un une des de du d et ou en au aux a ce ces cet cette ca que qui quoi "
@@ -103,9 +107,19 @@ class SearchResult:
 class Retriever:
     """Garde l'index ouvert : le mode embarqué verrouille le dossier."""
 
-    def __init__(self, store: VectorStore, embedder: Embedder):
+    def __init__(
+        self,
+        store: VectorStore,
+        embedder: Embedder,
+        reranker: Reranker | None = None,
+        rerank_candidates: int = 20,
+    ):
+        if rerank_candidates < 1:
+            raise ValueError("rerank_candidates doit être positif")
         self._store = store
         self._embedder = embedder
+        self._reranker = reranker
+        self._rerank_candidates = rerank_candidates
         self._payloads: dict[str, dict] = store.records()
         self._ids = list(self._payloads)
         self._bm25 = BM25(
@@ -119,7 +133,11 @@ class Retriever:
 
     @classmethod
     def from_index(
-        cls, index_dir: Path | str, embedder_factory: Callable[[str], Embedder]
+        cls,
+        index_dir: Path | str,
+        embedder_factory: Callable[[str], Embedder],
+        reranker: Reranker | None = None,
+        rerank_candidates: int = 20,
     ) -> "Retriever":
         if not Path(index_dir).is_dir():
             raise RagError(f"index absent : lancer `uv run python -m src.ingest` ({index_dir})")
@@ -134,7 +152,7 @@ class Retriever:
                     "index absent, vide ou d'un ancien format : "
                     f"lancer `uv run python -m src.ingest` ({index_dir})"
                 )
-            return cls(store, embedder_factory(modele))
+            return cls(store, embedder_factory(modele), reranker, rerank_candidates)
         except BaseException:
             store.close()
             raise
@@ -149,15 +167,28 @@ class Retriever:
         self._store.close()
 
     def search(
-        self, question: str, top_k: int = 5, mode: Literal["hybrid", "dense"] = "hybrid"
+        self,
+        question: str,
+        top_k: int = 5,
+        mode: Literal["hybrid", "dense", "rerank"] | None = None,
     ) -> SearchResult:
-        """`dense` ne classe que par similarité (sert à comparer avec la recherche hybride)."""
+        """`dense` ne classe que par similarité (sert à comparer avec la recherche hybride).
+
+        `rerank` reclasse les candidats hybrides par le reranker (erreur s'il échoue). Sans `mode`,
+        la recherche est rerankée si un reranker est configuré (repli sur l'hybride, journalisé,
+        s'il échoue), hybride sinon. Le seuil ne dépend que de la similarité dense.
+        """
         if not question.strip():
             raise ValueError("la question est vide")
         if top_k < 1:
             raise ValueError("top_k doit être positif")
-        if mode not in ("hybrid", "dense"):
-            raise ValueError("mode inconnu : hybrid ou dense")
+        if mode not in (None, "hybrid", "dense", "rerank"):
+            raise ValueError("mode inconnu : hybrid, dense ou rerank")
+        if mode == "rerank" and self._reranker is None:
+            raise ValueError("mode rerank : aucun reranker configuré")
+        explicite = mode is not None
+        if mode is None:
+            mode = "rerank" if self._reranker is not None else "hybrid"
         try:
             vecteur = self._embedder.embed_query(question)
         except EmbeddingError as exc:
@@ -177,7 +208,25 @@ class Retriever:
         if mode == "dense":
             fusion = sorted(denses.items(), key=lambda kv: kv[1], reverse=True)[:top_k]
         else:
-            fusion = rrf_fuse([list(denses), classement_lexical])[:top_k]
+            fusion = rrf_fuse([list(denses), classement_lexical])
+            fusion = fusion[: max(top_k, self._rerank_candidates) if mode == "rerank" else top_k]
+        hits = self._hits(fusion, denses, lexicaux)
+        if mode == "rerank":
+            try:
+                hits = self._reclasser(question, hits)[:top_k]
+            except RerankError as exc:
+                if explicite:
+                    raise RagError(f"reranking impossible : {exc}") from exc
+                log.warning("reranking indisponible, repli sur la recherche hybride : %s", exc)
+                hits = hits[:top_k]
+        return SearchResult(hits=hits, best_similarity=max(denses.values(), default=0.0))
+
+    def _hits(
+        self,
+        fusion: list[tuple[str, float]],
+        denses: dict[str, float],
+        lexicaux: dict[str, float],
+    ) -> list[Hit]:
         hits = []
         for id_, score in fusion:
             payload = self._payloads.get(id_, {})
@@ -192,4 +241,12 @@ class Retriever:
                     bm25=lexicaux.get(id_),
                 )
             )
-        return SearchResult(hits=hits, best_similarity=max(denses.values(), default=0.0))
+        return hits
+
+    def _reclasser(self, question: str, hits: list[Hit]) -> list[Hit]:
+        assert self._reranker is not None
+        scores = self._reranker.rerank(question, [f"{h.section}\n\n{h.text}" for h in hits])
+        if len(scores) != len(hits):
+            raise RerankError("nombre de scores inattendu")
+        ordre = sorted(range(len(hits)), key=lambda i: scores[i], reverse=True)  # stable
+        return [hits[i] for i in ordre]

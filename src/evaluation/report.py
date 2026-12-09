@@ -58,8 +58,12 @@ def render_report(
             "",
         ]
 
+    avec_rerank = any("hybride + reranking" in m.scores for m in models)
+    titre_recherche = (
+        "dense seul, hybride et hybride + reranking" if avec_rerank else "dense seul et hybride"
+    )
     out += [
-        f"## Recherche : dense seul et hybride (rappel@{top_k}, MRR)",
+        f"## Recherche : {titre_recherche} (rappel@{top_k}, MRR)",
         "",
         "| Modèle d'embeddings | Recherche | Rappel@k | MRR | Questions |",
         "|---------------------|-----------|----------|-----|-----------|",
@@ -70,7 +74,9 @@ def render_report(
                 f"| {_echapper(m.model)} | — | indisponible : {_echapper(m.error)} | — | — |"
             )
             continue
-        for mode in ("dense", "hybride"):
+        for mode in ("dense", "hybride", "hybride + reranking"):
+            if mode not in m.scores:
+                continue
             s = m.scores[mode]
             out.append(
                 f"| {_echapper(m.model)} | {mode} | {s.recall_at_k:.2f} | {s.mrr:.2f} | {s.n} |"

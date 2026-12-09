@@ -71,7 +71,12 @@ def test_le_client_envoie_la_requete_et_range_les_scores_par_position():
         httpx.Response(200, json={"results": [{"index": 5, "relevance_score": 0.5}] * 2}),
         httpx.Response(
             200,
-            json={"results": [{"index": 0, "relevance_score": "x"}, {"index": 1, "relevance_score": 1}]},
+            json={
+                "results": [
+                    {"index": 0, "relevance_score": "x"},
+                    {"index": 1, "relevance_score": 1},
+                ]
+            },
         ),
         httpx.Response(200, json={"results": [{"index": 0, "relevance_score": 1}] * 2}),  # doublon
         httpx.Response(200, json={"data": []}),
@@ -154,8 +159,10 @@ def test_panne_du_reranker_repli_sur_l_hybride_et_journalise(index, caplog):  # 
             res = r.search("supplément carburant", top_k=3)
         attendu = r.search("supplément carburant", top_k=3, mode="hybrid")
     assert [h.id for h in res.hits] == [h.id for h in attendu.hits]
-    assert any("panne simulée" in rec.getMessage() or "rerank" in rec.getMessage().lower()
-               for rec in caplog.records)
+    assert any(
+        "panne simulée" in rec.getMessage() or "rerank" in rec.getMessage().lower()
+        for rec in caplog.records
+    )
 
 
 def test_panne_du_reranker_en_mode_explicite_est_une_erreur(index):  # noqa: F811
@@ -192,9 +199,7 @@ def test_le_rapport_compare_hybride_et_hybride_reranke(tmp_path):
     sortie = tmp_path / "r.md"
     f = tmp_path / ".env"
     f.write_text(ENV)
-    code = lancer(
-        ["--output", str(sortie), "--skip-agent"], str(f), reranker=FauxReranker()
-    )
+    code = lancer(["--output", str(sortie), "--skip-agent"], str(f), reranker=FauxReranker())
     assert code == 0
     texte = sortie.read_text(encoding="utf-8")
     assert "hybride + reranking" in texte
