@@ -163,3 +163,16 @@ def test_top_k_de_recherche_par_defaut_et_validation(monkeypatch):
     monkeypatch.setenv("RETRIEVAL_TOP_K", "0")
     with pytest.raises(ConfigError, match="RETRIEVAL_TOP_K"):
         load_settings(env_file=None)
+
+
+def test_modele_par_defaut_sans_variable(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    s = load_settings(env_file=None)
+    assert s.openrouter_model == "anthropic/claude-sonnet-5.5"
+
+
+def test_env_example_declare_le_meme_modele_par_defaut():
+    from pathlib import Path
+
+    lignes = Path(".env.example").read_text().splitlines()
+    assert "OPENROUTER_MODEL=anthropic/claude-sonnet-5.5" in lignes
