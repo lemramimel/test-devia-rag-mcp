@@ -8,6 +8,8 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any
 
+import openai
+
 from src.agent.loop import Agent, AgentError, ToolTrace
 from src.agent.tools import McpConnectionError, McpToolset, RagTool
 from src.config import ConfigError, Settings, load_settings
@@ -57,7 +59,7 @@ async def _session(
         print("Assistant TransAlpes : posez votre question (« quitter » pour sortir).")
         while True:
             try:
-                saisie = (await asyncio.to_thread(input_fn, "> ")).strip()
+                saisie = input_fn("> ").strip()  # mono-utilisateur : Ctrl-C reste immédiat
             except (EOFError, KeyboardInterrupt):
                 print()
                 return
@@ -98,7 +100,7 @@ def main(
     fabrique = agent_factory or build_agent
     try:
         asyncio.run(_session(fabrique(settings, _afficher_trace), input_fn))
-    except (RagError, McpConnectionError) as exc:
+    except (RagError, McpConnectionError, OSError, openai.OpenAIError) as exc:
         print(f"erreur : {exc}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:

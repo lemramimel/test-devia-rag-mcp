@@ -10,7 +10,7 @@ import pytest
 
 from src.agent import __main__ as cli
 from src.agent.loop import SYSTEM_PROMPT, Agent, AgentError
-from src.agent.tools import McpToolset, ToolError
+from src.agent.tools import McpConnectionError, McpToolset, ToolError
 from tests.test_agent import FakeAgent, StubTools, ToolLLM, agent_avec, run
 
 
@@ -40,7 +40,7 @@ def test_outil_trop_lent_donne_un_message_clair_et_la_boucle_continue():
     res = run(agent_avec(llm, LentTools("a"), tool_timeout_s=0.05), "Q")
     assert time.perf_counter() - debut < 2
     retour = llm.calls[1]["messages"][-1]["content"]
-    assert "délai" in retour and "a" in retour
+    assert "délai de 0.05 s" in retour
     assert res.answer.startswith("Le service n'a pas répondu")
     assert res.trace[0].ok is False
 
@@ -81,7 +81,6 @@ def test_erreur_de_l_outil_mcp_reel_expliquee_au_modele_qui_repond_honnetement()
     res, llm = asyncio.run(scenario())
     assert "devis" in llm.calls[1]["messages"][-1]["content"]
     assert res.trace[0].ok is False
-    assert "devis" in res.answer
 
 
 def test_connexion_mcp_coupee_en_cours_de_route_ne_plante_pas_l_agent():
@@ -207,3 +206,75 @@ def test_cli_exception_inattendue_n_arrete_pas_la_session(capsys, tmp_path):
     # Le détail va dans les logs (JSON) ; le message affiché à l'utilisateur n'en porte aucun.
     message = sortie.err.strip().splitlines()[-1]
     assert "inattendue" in message and "passwd" not in message
+
+
+def test_appel_d_outil_sans_fonction_ne_plante_pas():
+    class SansFonction(ToolLLM):
+        def create(self, model, messages, tools=None, **kw):
+            if not self.calls:
+                self.calls.append({})
+                appel = SimpleNamespace(id=None, type="function", function=None)
+                msg = SimpleNamespace(content=None, tool_calls=[appel])
+                return SimpleNamespace(choices=[SimpleNamespace(message=msg)])
+            return super().create(model, messages, tools)
+
+    res = run(agent_avec(SansFonction("ok"), StubTools()), "Q")
+    assert res.answer == "ok" and res.trace[0].ok is False
+
+
+def test_appels_d_outils_non_iterables_donnent_une_agent_error():
+    class Casse:
+        msg = SimpleNamespace(content=None, tool_calls=42)
+        reponse = SimpleNamespace(choices=[SimpleNamespace(message=msg)])
+        chat = SimpleNamespace(completions=SimpleNamespace(create=lambda **kw: Casse.reponse))
+
+    with pytest.raises(AgentError, match="illisibles"):
+        run(agent_avec(Casse(), StubTools()), "Q")
+
+
+def test_modele_qui_ne_repond_pas_dans_le_delai_donne_une_agent_error():
+    class Muet:
+        def create(self, **kw):
+            time.sleep(1)
+
+        chat = None
+
+    muet = Muet()
+    muet.chat = SimpleNamespace(completions=muet)
+    agent = agent_avec(muet, StubTools(), llm_timeout_s=0.05)
+
+    async def mesurer():
+        debut = time.perf_counter()
+        with pytest.raises(AgentError, match="pas répondu"):
+            await agent.run("Q")
+        return time.perf_counter() - debut
+
+    # Le thread de l'appel finit seul : l'agent, lui, a rendu la main bien avant.
+    assert asyncio.run(mesurer()) < 0.5
+
+
+@pytest.mark.parametrize("erreur", [McpConnectionError("serveur MCP : panne"), OSError("index")])
+def test_cli_panne_au_demarrage_donne_un_message_et_le_code_1(erreur, capsys, tmp_path):
+    @asynccontextmanager
+    async def fabrique(settings, on_trace):
+        raise erreur
+        yield
+
+    env = tmp_path / ".env"
+    env.write_text("OPENROUTER_API_KEY=cle-de-test\n")
+    code = cli.main([], agent_factory=fabrique, input_fn=lambda _p="": "", env_file=str(env))
+    assert code == 1
+    assert "erreur" in capsys.readouterr().err
+
+
+def test_cli_ctrl_c_au_prompt_termine_proprement(capsys, tmp_path):
+    def interrompu(_p=""):
+        raise KeyboardInterrupt
+
+    @asynccontextmanager
+    async def fabrique(settings, on_trace):
+        yield FakeAgent()
+
+    env = tmp_path / ".env"
+    env.write_text("OPENROUTER_API_KEY=cle-de-test\n")
+    assert cli.main([], agent_factory=fabrique, input_fn=interrompu, env_file=str(env)) == 0

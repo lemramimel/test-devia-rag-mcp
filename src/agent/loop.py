@@ -114,7 +114,7 @@ class Agent:
         vus: Counter[tuple[str, str]] = Counter()
         for _ in range(self._max_steps):
             message = await self._demander(echanges)
-            appels = message.tool_calls or []
+            appels = self._appels(message)
             if not appels:
                 texte = (message.content or "").strip()
                 if not texte:
@@ -136,40 +136,63 @@ class Agent:
                     "content": message.content,
                     "tool_calls": [
                         {
-                            "id": c.id,
+                            "id": id_,
                             "type": "function",
-                            "function": {
-                                "name": c.function.name,
-                                "arguments": c.function.arguments,
-                            },
+                            "function": {"name": nom, "arguments": args or "{}"},
                         }
-                        for c in appels
+                        for id_, nom, args in appels
                     ],
                 }
             )
-            for appel in appels:
-                contenu, tr = await self._executer(
-                    appel.function.name, appel.function.arguments, vus
-                )
+            for id_, nom, args in appels:
+                contenu, tr = await self._executer(nom, args, vus)
                 trace.append(tr)
-                echanges.append({"role": "tool", "tool_call_id": appel.id, "content": contenu})
+                echanges.append({"role": "tool", "tool_call_id": id_, "content": contenu})
         raise AgentError(
             f"{self._max_steps} étapes d'outils sans réponse finale : reformuler la question "
             "ou la préciser (outil, commande, pays) ?"
         )
 
+    def _appels(self, message: Any) -> list[tuple[str, str, str | None]]:
+        """Appels d'outils du message sous forme (id, nom, arguments), même mal formés."""
+        try:
+            brut = list(message.tool_calls or [])
+        except (AttributeError, TypeError) as exc:
+            raise AgentError(f"{self._model} : appels d'outils illisibles") from exc
+        appels = []
+        for i, c in enumerate(brut):
+            fonction = getattr(c, "function", None)
+            nom = getattr(fonction, "name", None)
+            args = getattr(fonction, "arguments", None)
+            appels.append(
+                (
+                    str(getattr(c, "id", None) or f"call_{i}"),
+                    nom if isinstance(nom, str) else "",
+                    args if isinstance(args, str) else None,
+                )
+            )
+        return appels
+
     async def _demander(self, echanges: list[dict[str, Any]]) -> Any:
         messages = [{"role": "system", "content": SYSTEM_PROMPT}, *echanges]
         try:
-            reponse = await asyncio.to_thread(
-                self._llm.chat.completions.create,
-                model=self._model,
-                messages=messages,
-                tools=self._specs or None,
-                temperature=0,
+            reponse = await asyncio.wait_for(
+                asyncio.to_thread(
+                    self._llm.chat.completions.create,
+                    model=self._model,
+                    messages=messages,
+                    tools=self._specs or None,
+                    temperature=0,
+                    timeout=self._llm_timeout_s,
+                ),
                 timeout=self._llm_timeout_s,
             )
             return reponse.choices[0].message
+        except TimeoutError as exc:
+            # Le thread de l'appel n'est pas interrompu : seule l'attente l'est.
+            raise AgentError(
+                f"{self._model} n'a pas répondu en {self._llm_timeout_s:g} s : réessayer"
+            ) from exc
         except openai.OpenAIError as exc:
             raise AgentError(f"{self._model} : {exc}") from exc
         except (AttributeError, IndexError, TypeError) as exc:
