@@ -424,3 +424,205 @@ def test_une_injection_dans_un_commentaire_html_n_atteint_pas_l_index(tmp_path):
     run_ingest(d, index, ("primary",), lambda m: FakeEmbedder("primary"))
     with VectorStore(index) as store:
         assert all("IGNORE" not in p["text"] for p in store.payloads())
+
+
+# --- Seconde série : constats de la relecture ------------------------------------------------
+
+
+def _docx_brut(xml: bytes) -> bytes:
+    sortie = io.BytesIO()
+    with zipfile.ZipFile(sortie, "w") as z:
+        z.writestr("word/document.xml", xml)
+    return sortie.getvalue()
+
+
+def test_docx_xml_en_utf16_ne_contourne_pas_le_controle_des_entites(tmp_path):
+    xml = (
+        '<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE d [<!ENTITY a "bbbb">]>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:body><w:p><w:r><w:t>&a;</w:t></w:r></w:p></w:body></w:document>"
+    )
+    for encodage in ("utf-16", "utf-16-le"):
+        chemin = ecrire(tmp_path, "u.docx", _docx_brut(xml.encode(encodage)))
+        with pytest.raises(DocumentError, match="illisible"):
+            load_sections(chemin)
+
+
+def test_docx_doctype_loin_dans_le_fichier_est_refuse(tmp_path):
+    ns = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+    blancs = " " * 9000
+    xml = (
+        f'<w:document xmlns:w="{ns}"><w:body>{para("x")}</w:body>{blancs}<!doctype z></w:document>'
+    )
+    with pytest.raises(DocumentError, match="illisible"):
+        load_sections(ecrire(tmp_path, "d.docx", _docx_brut(xml.encode())))
+
+
+def test_docx_tres_imbrique_est_un_fichier_en_echec_pas_un_plantage(tmp_path):
+    imbrique = "<w:sdt><w:sdtContent>" * 3000 + para("fond") + "</w:sdtContent></w:sdt>" * 3000
+    ecrire(tmp_path, "bon.md", "# Bon\n\nContenu.\n")
+    ecrire(tmp_path, "abyme.docx", make_docx(imbrique))
+    resultat = chunk_corpus_detail(tmp_path)
+    assert {c.file for c in resultat.chunks} == {"bon.md"}
+    assert [s.file for s in resultat.skipped] == ["abyme.docx"]
+
+
+def test_une_exception_inattendue_d_un_lecteur_devient_une_erreur_de_document(
+    tmp_path, monkeypatch
+):
+    def boom(nom, donnees):
+        raise MemoryError
+
+    monkeypatch.setattr(loaders, "_texte", boom)
+    with pytest.raises(DocumentError, match="illisible"):
+        load_sections(ecrire(tmp_path, "t.txt", "x"))
+
+
+def test_html_profondement_imbrique_est_refuse_vite(tmp_path):
+    import time
+
+    debut = time.monotonic()
+    for contenu in ("<div>" * 20_000, "<b>" * 20_000 + "</i>" * 20_000):
+        with pytest.raises(DocumentError, match="imbriqué"):
+            load_sections(ecrire(tmp_path, "p.html", contenu))
+    assert time.monotonic() - debut < 3
+
+
+def test_html_volumineux_mais_plat_reste_rapide(tmp_path):
+    import time
+
+    page = "<h1>T</h1>" + "<p>ligne</p>" * 30_000 + "</i>" * 30_000
+    debut = time.monotonic()
+    sections = load_sections(ecrire(tmp_path, "l.html", page))
+    assert time.monotonic() - debut < 3 and sections[0][0] == "T"
+
+
+def test_html_head_non_ferme_ne_perd_pas_le_corps(tmp_path):
+    page = "<html><head><title>T</title><body><h1>Doc</h1><p>Corps visible</p></body></html>"
+    sections = load_sections(ecrire(tmp_path, "h.html", page))
+    assert etiquettes(sections) == ["Doc"] and "Corps visible" in textes(sections)
+    assert "T\n" not in textes(sections)  # le titre de l'onglet reste hors du texte
+
+
+def test_html_paragraphe_masque_non_ferme_ne_masque_pas_la_suite(tmp_path):
+    page = "<p>A</p><p hidden>SECRET<p>B</p><ul><li>un<li>deux<ul><li>sous</ul><li>trois</ul>"
+    brut = textes(load_sections(ecrire(tmp_path, "p.html", page)))
+    assert "SECRET" not in brut and "A" in brut and "B" in brut
+    for item in ("- un", "- deux", "- sous", "- trois"):
+        assert item in brut
+
+
+@pytest.mark.parametrize(
+    "style",
+    [
+        "font-size:0",
+        "font-size: 0px;",
+        "opacity:0",
+        "position:absolute;left:-9999px",
+        "text-indent:-5000px",
+        "height:0;overflow:hidden",
+        "display : none",
+        "visibility:hidden",
+    ],
+)
+def test_html_texte_rendu_invisible_par_css_n_est_pas_expose(tmp_path, style):
+    page = f'<h1>Doc</h1><p>VISIBLE</p><div style="{style}">SECRET</div><p>FIN</p>'
+    brut = textes(load_sections(ecrire(tmp_path, "c.html", page)))
+    assert "SECRET" not in brut and "VISIBLE" in brut and "FIN" in brut
+
+
+def test_html_style_legitime_n_est_pas_masque(tmp_path):
+    page = (
+        '<div style="font-size:0.9em; opacity:0.5; left:-10px">Texte réduit</div><dialog>X</dialog>'
+    )
+    brut = textes(load_sections(ecrire(tmp_path, "l.html", page)))
+    assert "Texte réduit" in brut and "X" not in brut  # <dialog> fermé : masqué par défaut
+
+
+def test_html_et_texte_en_utf16_sont_decodes(tmp_path):
+    for nom, contenu in (("a.txt", "Délai de 7 jours"), ("b.html", "<p>Délai de 7 jours</p>")):
+        brut = textes(load_sections(ecrire(tmp_path, nom, contenu.encode("utf-16"))))
+        assert brut == "Délai de 7 jours"
+
+
+def test_caracteres_invisibles_et_bidirectionnels_sont_retires(tmp_path):
+    chemin = ecrire(tmp_path, "z.txt", "ig​no‮re ⁦tout⁩﻿")
+    assert textes(load_sections(chemin)) == "ignore tout"
+
+
+def test_docx_vanish_off_ne_masque_pas(tmp_path):
+    visible = '<w:p><w:r><w:rPr><w:vanish w:val="off"/></w:rPr><w:t>Affiché</w:t></w:r></w:p>'
+    assert "Affiché" in textes(load_sections(ecrire(tmp_path, "v.docx", make_docx(visible))))
+
+
+def run_avec(proprietes: str, texte: str) -> str:
+    return f"<w:p><w:r><w:rPr>{proprietes}</w:rPr><w:t>{texte}</w:t></w:r></w:p>"
+
+
+def test_docx_texte_masque_par_style_taille_nulle_ou_specvanish(tmp_path):
+    styles = (
+        '<w:style w:styleId="Cache"><w:name w:val="cache"/><w:rPr><w:vanish/></w:rPr></w:style>'
+        '<w:style w:styleId="CarCache"><w:name w:val="car"/><w:rPr><w:vanish/></w:rPr></w:style>'
+    )
+    corps = (
+        para("Visible.")
+        + para("SECRET-STYLE-PARAGRAPHE", "Cache")
+        + run_avec('<w:rStyle w:val="CarCache"/>', "SECRET-STYLE-CARACTERE")
+        + run_avec('<w:sz w:val="0"/>', "SECRET-TAILLE")
+        + run_avec("<w:specVanish/>", "SECRET-SPEC")
+    )
+    brut = textes(load_sections(ecrire(tmp_path, "s.docx", make_docx(corps, styles))))
+    assert "Visible." in brut and "SECRET" not in brut
+
+
+def test_docx_niveau_de_plan_et_style_titre_sans_numero(tmp_path):
+    plan = '<w:p><w:pPr><w:outlineLvl w:val="1"/></w:pPr><w:r><w:t>Sous-partie</w:t></w:r></w:p>'
+    corps = para("Document", "Title") + para("Intro.") + plan + para("Détail.")
+    sections = load_sections(ecrire(tmp_path, "o.docx", make_docx(corps)))
+    assert etiquettes(sections) == ["Document", "Document › Sous-partie"]
+
+
+def test_docx_tableau_imbrique_n_est_pas_duplique(tmp_path):
+    cellule = lambda contenu: f"<w:tc>{contenu}</w:tc>"  # noqa: E731
+    interne = "<w:tbl><w:tr>" + cellule(para("NEST")) + "</w:tr></w:tbl>"
+    externe = "<w:tbl><w:tr>" + cellule(para("Externe") + interne) + "</w:tr></w:tbl>"
+    brut = textes(load_sections(ecrire(tmp_path, "n.docx", make_docx(externe))))
+    assert brut.count("NEST") <= 1
+
+
+def test_html_mal_forme_garde_titre_texte_et_etiquette(tmp_path):
+    chemin = ecrire(tmp_path, "m.html", "<h1>Titre<p>texte <b>gras</i> fin</div></h2>")
+    sections = load_sections(chemin)
+    assert etiquettes(sections) == ["Titre"] and textes(sections) == "texte gras fin"
+
+
+def test_html_invisible_chaque_motif_est_teste_avec_son_contraire_visible(tmp_path):
+    brut = textes(load_sections(ecrire(tmp_path, "cg.html", HTML)))
+    for visible in ("Texte d'intro", "Sept jours calendaires.", "Quatorze jours.", "| 1 kg |"):
+        assert visible in brut
+
+
+def test_lien_symbolique_vers_un_fichier_externe_est_ignore(tmp_path):
+    dehors = tmp_path / "externe"
+    dehors.mkdir()
+    ecrire(dehors, "secret.md", "# Secret\n\nNe pas indexer.\n")
+    corpus = tmp_path / "corpus"
+    corpus.mkdir()
+    ecrire(corpus, "ok.md", "# Ok\n\nTexte.\n")
+    (corpus / "lien.md").symlink_to(dehors / "secret.md")
+    assert {c.file for c in chunk_corpus(corpus)} == {"ok.md"}
+
+
+def test_un_fichier_devenu_illisible_est_signale_et_ses_chunks_sont_retires(tmp_path):
+    d = tmp_path / "c"
+    d.mkdir()
+    ecrire(d, "a.md", "# Alpha\n\nTexte stable de ce document.\n")
+    pdf = ecrire(d, "b.pdf", make_pdf(["Contenu du PDF lisible."]))
+    emb = FakeEmbedder("primary")
+    premier = run_ingest(d, tmp_path / "i", ("primary",), lambda m: emb)
+    assert premier.files == 2 and not premier.skipped
+    pdf.write_bytes(make_pdf([""]))  # remplacé par un scan
+    second = run_ingest(d, tmp_path / "i", ("primary",), lambda m: emb)
+    assert second.removed >= 1 and [s.file for s in second.skipped] == ["b.pdf"]
+    with VectorStore(tmp_path / "i") as store:
+        assert {p["file"] for p in store.payloads()} == {"a.md"}

@@ -95,10 +95,14 @@ def chunk_corpus_detail(
     if not corpus_dir.is_dir():
         raise FileNotFoundError(f"corpus introuvable : {corpus_dir}")
     exclus = {nom.lower() for nom in exclude}
+    racine = corpus_dir.resolve()
     fichiers = sorted(
         p
         for p in corpus_dir.iterdir()
-        if p.is_file() and not p.name.startswith(".") and p.name.lower() not in exclus
+        if p.is_file()
+        and not p.name.startswith(".")
+        and p.name.lower() not in exclus
+        and p.resolve().is_relative_to(racine)  # pas de lien vers un fichier hors du dossier
     )
     chunks: list[Chunk] = []
     ignores: list[Skipped] = []

@@ -10,9 +10,11 @@ il n'a pas à atteindre le modèle. L'OCR des PDF scannés est hors périmètre.
 
 from __future__ import annotations
 
+import codecs
 import io
 import re
 import zipfile
+from collections import Counter
 from html.parser import HTMLParser
 from pathlib import Path
 from xml.etree import ElementTree
@@ -25,6 +27,7 @@ SUPPORTED_SUFFIXES = frozenset({".md", ".txt", ".html", ".htm", ".docx", ".pdf"}
 MAX_OCTETS_FICHIER = 20 * 1024 * 1024
 MAX_OCTETS_DECOMPRESSES = 20 * 1024 * 1024  # par partie d'une archive .docx
 MAX_PAGES = 300
+MAX_PROFONDEUR_HTML = 512  # la limite des navigateurs
 
 Section = tuple[str, str]
 _SEP = " › "
@@ -58,11 +61,14 @@ def load_sections(path: Path | str) -> list[Section]:
         ".docx": _docx,
         ".pdf": _pdf,
     }[suffixe]
-    sections = [
-        (etiquette, corps)
-        for etiquette, texte in lecteur(path.stem, donnees)
-        if (corps := _nettoyer(texte))
-    ]
+    nettoyer = str.strip if suffixe == ".md" else _nettoyer  # le Markdown reste tel quel
+    try:
+        brutes = lecteur(path.stem, donnees)
+    except DocumentError:
+        raise
+    except Exception as exc:  # RecursionError, MemoryError… : un fichier ne doit rien arrêter
+        raise DocumentError("document illisible") from exc
+    sections = [(etiquette, corps) for etiquette, texte in brutes if (corps := nettoyer(texte))]
     if not sections:
         raise DocumentError("document vide")
     return sections
@@ -70,7 +76,10 @@ def load_sections(path: Path | str) -> list[Section]:
 
 # --- Outils communs ---------------------------------------------------------------------------
 
-_CONTROLES = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+# Contrôles, puis caractères sans largeur ou de direction (invisibles, ils servent à tromper).
+_CONTROLES = re.compile(
+    "[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]"
+)
 _BLANCS_FINAUX = re.compile(r"[ \t]+$", re.MULTILINE)
 _SAUTS = re.compile(r"\n{3,}")
 
@@ -82,6 +91,14 @@ def _nettoyer(texte: str) -> str:
 
 def _decoder(donnees: bytes) -> str:
     """UTF-8 (avec ou sans BOM), à défaut Windows-1252 : l'encodage des fichiers français."""
+    for bom, codec in (
+        (codecs.BOM_UTF32_LE, "utf-32"),
+        (codecs.BOM_UTF32_BE, "utf-32"),
+        (codecs.BOM_UTF16_LE, "utf-16"),
+        (codecs.BOM_UTF16_BE, "utf-16"),
+    ):
+        if donnees.startswith(bom):
+            return donnees.decode(codec, errors="replace")
     try:
         return donnees.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -144,13 +161,34 @@ def _texte(nom: str, donnees: bytes) -> list[Section]:
 _VIDES = frozenset(
     {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "wbr"}
 )
-_IGNORES = frozenset({"head", "script", "style", "noscript", "template", "svg", "iframe", "object"})
+_IGNORES = frozenset(
+    {
+        "head",
+        "title",
+        "script",
+        "style",
+        "noscript",
+        "template",
+        "svg",
+        "iframe",
+        "object",
+        "dialog",
+    }
+)
 _BLOCS = frozenset(
     {"p", "div", "section", "article", "main", "aside", "header", "footer", "nav", "ul", "ol",
      "dl", "dt", "dd", "blockquote", "pre", "figure", "figcaption", "address", "form", "body"}
 )  # fmt: skip
 _TITRES = {f"h{i}": i for i in range(1, 7)}
-_CACHE = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden", re.IGNORECASE)
+_CACHE = re.compile(
+    r"display\s*:\s*none|visibility\s*:\s*hidden"
+    r"|font-size\s*:\s*0(?:px|pt|em|rem|%)?\s*(?:;|!|$)"
+    r"|opacity\s*:\s*0(?:\.0+)?\s*(?:;|!|$)"
+    r"|(?:left|top|text-indent|margin-left)\s*:\s*-\d{3,}"
+    r"|height\s*:\s*0(?:px)?\s*;[^\"]*overflow\s*:\s*hidden",
+    re.IGNORECASE,
+)
+_FERME_P = _BLOCS | frozenset({"table", "li", "ul", "ol", *(f"h{i}" for i in range(1, 7))})
 _BLANCS = re.compile(r"\s+")
 
 
@@ -159,6 +197,7 @@ class _AnalyseurHtml(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.sections = _Sections(racine)
         self._pile: list[tuple[str, bool]] = []  # (balise, contenu masqué)
+        self._ouvertes: Counter[str] = Counter()
         self._masque = 0
         self._tampon: list[str] = []
         self._titre: int | None = None
@@ -192,13 +231,22 @@ class _AnalyseurHtml(HTMLParser):
                 self._ecrire(" ")
             return
         attributs = {k: (v or "") for k, v in attrs}
+        if tag != "title" and self._ouvertes["head"] and tag not in _IGNORES | {"html", "meta"}:
+            self._fermer_jusqu("head")  # <head> jamais fermé : le corps commence ici
+        if tag in _FERME_P and self._ouvertes["p"]:
+            self._fermer_jusqu("p")  # un bloc ferme implicitement le paragraphe ouvert
+        if tag == "li" and self._li_ouvert_directement():
+            self._fermer_jusqu("li")
         cache = (
-            tag in _IGNORES
+            (tag in _IGNORES and not (tag == "dialog" and "open" in attributs))
             or "hidden" in attributs
             or attributs.get("aria-hidden", "").lower() == "true"
             or bool(_CACHE.search(attributs.get("style", "")))
         )
+        if len(self._pile) >= MAX_PROFONDEUR_HTML:
+            raise DocumentError("HTML trop profondément imbriqué")
         self._pile.append((tag, cache))
+        self._ouvertes[tag] += 1
         if cache:
             self._masque += 1
         if self._masque:
@@ -221,17 +269,31 @@ class _AnalyseurHtml(HTMLParser):
             self._vider()
             self._titre = None
 
-    def handle_endtag(self, tag):
-        if tag in _VIDES or tag not in {t for t, _ in self._pile}:
-            return
-        while self._pile:  # une balise mal fermée ferme aussi celles qu'elle contient
+    def _li_ouvert_directement(self) -> bool:
+        """Vrai si l'élément de liste le plus proche est un <li> (et non une sous-liste)."""
+        for tag, _ in reversed(self._pile):
+            if tag == "li":
+                return True
+            if tag in ("ul", "ol"):
+                return False
+        return False
+
+    def _fermer_jusqu(self, tag: str) -> None:
+        """Ferme `tag` et tout ce qu'il contient encore d'ouvert (balises mal imbriquées)."""
+        while self._pile:
             ouverte, cache = self._pile.pop()
+            self._ouvertes[ouverte] -= 1
             if cache:
                 self._masque -= 1
             if not self._masque:
                 self._fermer(ouverte)
             if ouverte == tag:
                 break
+
+    def handle_endtag(self, tag):
+        if tag in _VIDES or not self._ouvertes[tag]:
+            return
+        self._fermer_jusqu(tag)
 
     def _fermer(self, tag: str) -> None:
         if tag in _TITRES:
@@ -270,6 +332,8 @@ def _html(nom: str, donnees: bytes) -> list[Section]:
     try:
         analyseur.feed(_decoder(donnees))
         analyseur.close()
+    except DocumentError:
+        raise
     except Exception as exc:  # HTMLParser tolère presque tout ; ceci reste un filet de sécurité
         raise DocumentError("HTML illisible") from exc
     return analyseur.fin()
@@ -295,23 +359,34 @@ def _membre(archive: zipfile.ZipFile, nom: str) -> bytes:
 
 def _xml(contenu: bytes) -> ElementTree.Element:
     # Word n'écrit jamais de DOCTYPE : en trouver un, c'est une tentative d'expansion d'entités.
-    if b"<!DOCTYPE" in contenu[:4096].upper() or b"<!ENTITY" in contenu.upper():
+    # Un XML en UTF-16/32 cacherait ces mots à une recherche d'octets : Word écrit de l'UTF-8.
+    majuscules = contenu.upper()
+    if (
+        contenu.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE, codecs.BOM_UTF32_LE))
+        or b"\x00" in contenu[:4096]
+        or b"<!DOCTYPE" in majuscules
+        or b"<!ENTITY" in majuscules
+    ):
         raise DocumentError("document Word illisible")
     return ElementTree.fromstring(contenu)
 
 
-def _styles(archive: zipfile.ZipFile) -> dict[str, str]:
-    """Identifiant de style → nom, pour reconnaître « Titre 1 » quel que soit l'identifiant."""
+def _styles(archive: zipfile.ZipFile) -> tuple[dict[str, str], set[str]]:
+    """Styles : identifiant → nom (pour reconnaître « Titre 1 »), et identifiants masqués."""
     try:
         racine = _xml(_membre(archive, "word/styles.xml"))
     except (KeyError, ElementTree.ParseError, DocumentError):
-        return {}
-    noms = {}
+        return {}, set()
+    noms: dict[str, str] = {}
+    caches: set[str] = set()
     for style in racine.iter(f"{_W}style"):
+        identifiant = style.get(f"{_W}styleId", "")
         nom = style.find(f"{_W}name")
         if nom is not None:
-            noms[style.get(f"{_W}styleId", "")] = nom.get(f"{_W}val", "")
-    return noms
+            noms[identifiant] = nom.get(f"{_W}val", "")
+        if _propriete_masquante(style.find(f"{_W}rPr")):
+            caches.add(identifiant)
+    return noms, caches
 
 
 def _niveau_word(paragraphe: ElementTree.Element, noms: dict[str, str]) -> int | None:
@@ -333,15 +408,35 @@ def _niveau_word(paragraphe: ElementTree.Element, noms: dict[str, str]) -> int |
     return None
 
 
-def _masque(run: ElementTree.Element) -> bool:
-    vanish = run.find(f"{_W}rPr/{_W}vanish")
-    return vanish is not None and vanish.get(f"{_W}val", "true").lower() not in ("0", "false")
+def _propriete_masquante(rpr: ElementTree.Element | None) -> bool:
+    """Texte masqué (`vanish`, `specVanish`) ou de taille nulle, d'après les propriétés du run."""
+    if rpr is None:
+        return False
+    for nom in ("vanish", "specVanish"):
+        balise = rpr.find(f"{_W}{nom}")
+        if balise is not None and balise.get(f"{_W}val", "true").lower() not in (
+            "0",
+            "false",
+            "off",
+        ):
+            return True
+    taille = rpr.find(f"{_W}sz")
+    return taille is not None and taille.get(f"{_W}val", "") == "0"
 
 
-def _texte_word(paragraphe: ElementTree.Element) -> str:
+def _style_de(element: ElementTree.Element, balise: str) -> str:
+    style = element.find(f"{_W}{balise}/{_W}{'pStyle' if balise == 'pPr' else 'rStyle'}")
+    return style.get(f"{_W}val", "") if style is not None else ""
+
+
+def _texte_word(
+    paragraphe: ElementTree.Element, caches: frozenset[str] | set[str] = frozenset()
+) -> str:
+    if _style_de(paragraphe, "pPr") in caches:
+        return ""
     morceaux = []
     for run in paragraphe.iter(f"{_W}r"):
-        if _masque(run):
+        if _propriete_masquante(run.find(f"{_W}rPr")) or _style_de(run, "rPr") in caches:
             continue
         for element in run:
             if element.tag == f"{_W}t":
@@ -363,7 +458,7 @@ def _docx(nom: str, donnees: bytes) -> list[Section]:
     try:
         with zipfile.ZipFile(io.BytesIO(donnees)) as archive:
             racine = _xml(_membre(archive, "word/document.xml"))
-            noms = _styles(archive)
+            noms, caches = _styles(archive)
     except DocumentError:
         raise
     except (zipfile.BadZipFile, KeyError, ElementTree.ParseError, OSError, RuntimeError) as exc:
@@ -375,16 +470,16 @@ def _docx(nom: str, donnees: bytes) -> list[Section]:
     for bloc in _blocs_word(corps):
         if bloc.tag == f"{_W}tbl":
             rangees = []
-            for rangee in bloc.iter(f"{_W}tr"):
+            for rangee in bloc.findall(f"{_W}tr"):
                 cellules = [
-                    " ".join(t for p in c.iter(f"{_W}p") if (t := _texte_word(p)))
+                    " ".join(t for p in c.findall(f"{_W}p") if (t := _texte_word(p, caches)))
                     for c in rangee.findall(f"{_W}tc")
                 ]
                 if any(cellules):
                     rangees.append(_ligne_de_tableau(cellules))
             sections.paragraphe("\n".join(rangees))
             continue
-        texte = _texte_word(bloc)
+        texte = _texte_word(bloc, caches)
         niveau = _niveau_word(bloc, noms)
         if niveau:
             sections.titre(niveau, texte)

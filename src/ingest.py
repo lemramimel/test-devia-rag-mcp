@@ -213,6 +213,10 @@ def main(
     )
     for ignore in rapport.skipped:
         print(f"  ignoré : {ignore.file} ({ignore.reason})")
+    if rapport.skipped:
+        print(
+            "  un fichier ignoré n'a aucun chunk dans l'index (ceux d'une version lisible partent)"
+        )
     print(f"  index : {index_dir}")
     return 0
 
