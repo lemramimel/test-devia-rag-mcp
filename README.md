@@ -119,8 +119,10 @@ uv run python -m mcp_server.seed_orders      # génère data/orders.db (30 comma
 
 Trois outils en lecture seule, distincts du calcul : `statut_commande` (par numéro de suivi
 `TA` + 10 chiffres), `commandes_en_retard` (non livrées, date promise dépassée, `as_of` pour fixer
-la date) et `rechercher_commandes_client` (nom partiel). Chemin de la base : `ORDERS_DB_PATH`
-(défaut `data/orders.db`) ; base absente, l'outil renvoie un message qui indique la commande de
+la date ; retard en jours calendaires, indicatif, sans pénalités : `calendar_days_late`) et
+`rechercher_commandes_client` (nom partiel, sans tenir compte de la casse, des accents ni des
+espaces multiples). Chemin de la base : `ORDERS_DB_PATH`
+(défaut `data/orders.db` à la racine du projet, quel que soit le dossier courant) ; base absente, l'outil renvoie un message qui indique la commande de
 génération. Les données sont fictives et déterministes (dates relatives au 2026-12-09).
 
 - **Lecture seule** : le fichier est ouvert en `mode=ro` avec `PRAGMA query_only`, une connexion par
@@ -140,8 +142,10 @@ calcul et de la base de commandes.
 
 - **Donnée non fiable** : la réponse est validée champ par champ (date ISO `AAAA-MM-JJ` de l'année
   demandée, sans doublon, triée ; noms en NFKC, sans caractère invisible ni de contrôle, bornés à
-  80 caractères ; 50 jours au plus, `truncated` le signale), les champs inattendus sont jetés. Les
-  fériés régionaux sont marqués `nationwide: false`. Le résultat porte `untrusted: true`, sa source
+  80 caractères ; 50 jours au plus, `truncated` le signale), les champs inattendus sont jetés. Un
+  même jour et même nom sont fusionnés ; `nationwide` n'est vrai que si le service renvoie
+  `global: true` (absent ou autre valeur : faux), et les fériés nationaux sont gardés en priorité
+  si la liste est tronquée. Un encodage compressé est refusé. Le résultat porte `untrusted: true`, sa source
   et un avis qui interdit au modèle d'obéir à une instruction qu'il contiendrait. Aucune redirection
   n'est suivie, les variables de proxy de l'environnement sont ignorées, l'URL n'est construite
   qu'à partir d'un code pays ASCII et d'une année validés.
