@@ -26,7 +26,7 @@ def _replier(texte: str) -> str:
     nfkd = unicodedata.normalize("NFKD", texte.casefold())
     # Marques combinantes et caractères de format invisibles (U+200B, U+00AD…) sont ignorés.
     sans_marques = "".join(
-        c for c in nfkd if not unicodedata.combining(c) and unicodedata.category(c) != "Cf"
+        c for c in nfkd if unicodedata.category(c) not in ("Mn", "Me", "Cf")
     )
     return " ".join(sans_marques.split())
 
@@ -177,6 +177,8 @@ class OrderStore:
         texte = query.strip()
         if any(c == "\x00" or unicodedata.category(c) == "Cs" for c in texte):
             raise ToolInputError("query contient un caractère interdit (NUL ou surrogate).")
+        if len(texte) > 100:  # borne brute avant le repli, dont le coût dépend de la taille
+            raise ToolInputError("query doit contenir de 2 à 100 caractères.")
         # Repli d'abord, échappement ensuite : le repli (NFKD) peut produire `%`, `_` ou `\`
         # (formes pleine largeur), qui doivent rester des caractères ordinaires.
         plie = _replier(texte)
@@ -184,7 +186,10 @@ class OrderStore:
         # Longueur mesurée sur le motif réellement cherché : un `\` seul compte pour 2, des
         # marques seules ou « e + accent » ne passent pas.
         if not 2 <= len(echappe) <= 100:
-            raise ToolInputError("query doit contenir de 2 à 100 caractères.")
+            raise ToolInputError(
+                "query doit contenir de 2 à 100 caractères après normalisation "
+                "(accents, casse et caractères invisibles retirés)."
+            )
         motif = f"%{echappe}%"
         lignes = self.connection.execute(SQL_CLIENT, (motif, _ECHAPPEMENT, limit)).fetchall()
         total = self.connection.execute(SQL_CLIENT_TOTAL, (motif, _ECHAPPEMENT)).fetchone()[0]
