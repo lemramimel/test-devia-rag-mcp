@@ -19,7 +19,8 @@ _NUMERO = re.compile(r"^\s*(\d{1,3})[.)]\s+(.*)$")
 _TITRE = re.compile(r"^\s{0,3}#{1,6}\s+(.*)$")
 _SUITE = re.compile(r"^\s{2,}\S")
 _LIEN_SUR = re.compile(
-    r"(?:https?://|mailto:)[^\s<>\"'\x00-\x1f\u202a-\u202e\u2066-\u2069]+", re.IGNORECASE
+    r"(?:https?://|mailto:)[^\s<>\"'\x00-\x1f\x7f\u200b-\u200f\u061c\ufeff\u202a-\u202e\u2066-\u2069]+",
+    re.IGNORECASE,
 )
 
 # Un seul jeu de jetons, sans imbrication : le code d'abord, puis le gras, le lien, l'italique.
@@ -131,6 +132,8 @@ def parse(texte: str) -> list[dict[str, Any]]:
         blocs.append({"type": "code", "text": "\n".join(code)})
     fermer_paragraphe()
     fermer_liste()
+    if len(blocs) > MAX_BLOCS - 1:  # les fermetures finales peuvent dépasser la borne d'un coup
+        tronque = True
     blocs = blocs[: MAX_BLOCS - 1]
     if tronque:
         blocs.append({"type": "p", "inline": [{"t": "text", "v": TRONQUE}]})

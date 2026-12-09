@@ -129,7 +129,8 @@ def test_le_html_est_garde_comme_texte_litteral():
 
 def test_entrees_pathologiques_sans_planter_ni_exploser():
     for texte in ("*" * 5000, "**" * 5000, "[" * 5000, "- " * 5000, "`" * 5001, "[a](" * 2000):
-        assert isinstance(parse(texte), list)
+        blocs = parse(texte)
+        assert isinstance(blocs, list) and 0 < len(blocs) <= 500
 
 
 def test_borne_du_nombre_de_blocs():
@@ -230,18 +231,41 @@ def test_une_ligne_de_suite_est_lue_comme_dans_un_paragraphe():
     assert parse("**a\nb**") == [p(t("**a\nb**"))]
 
 
-def test_le_cout_reste_lineaire_sur_des_entrees_hostiles():
+def test_chaque_element_n_est_analyse_qu_une_fois(monkeypatch):
+    import src.web.markdown as md
+
+    appels = []
+    reel = md._inline
+    monkeypatch.setattr(md, "_inline", lambda texte: appels.append(texte) or reel(texte))
+    md.parse("- a\n" + "  x\n" * 3000)
+    assert len(appels) == 1  # pas une analyse par ligne de suite
+    appels.clear()
+    md.parse("\n".join(f"- item {i}\n  suite" for i in range(200)))
+    assert len(appels) == 200
+
+
+def test_entrees_hostiles_restent_rapides_sans_seuil_fragile():
     import time
 
-    for texte in (
-        "- a\n" + "  x\n" * 3000,
-        "- a\n" + "  *b\n" * 3000,
-        "- a\n" + "  b *\n" * 3000,
-        "[" * 100_000,
-    ):
+    for texte in ("- a\n" + "  *b\n" * 5000, "[" * 100_000, "*" * 100_000, "[a](" * 20_000):
         debut = time.perf_counter()
         parse(texte)
-        assert time.perf_counter() - debut < 0.25
+        assert time.perf_counter() - debut < 2.0  # garde-fou contre un coût explosif seulement
+
+
+def test_cas_limites_des_listes():
+    assert parse("0. a")[0]["start"] == 0
+    assert [b["type"] for b in parse("- a\n  - b\n1. c")] == ["ul", "ol"]
+    assert parse("1. a\n\n   texte") == [{"type": "ol", "items": [[t("a\ntexte")]]}]
+    assert parse("10000. a")[0]["type"] == "p"  # numéro trop long : texte littéral
+    assert parse("- ")[0]["type"] in ("ul", "p")  # item vide : sans erreur
+
+
+def test_la_troncature_par_les_fermetures_finales_est_signalee():
+    from src.web.markdown import TRONQUE
+
+    blocs = parse("\n\n".join(["x"] * 498) + "\n\ny\n# T")
+    assert any(b.get("inline") == [t("T")] for b in blocs) or blocs[-1] == p(t(TRONQUE))
 
 
 def test_une_reponse_trop_longue_est_signalee_pas_coupee_en_silence():
@@ -254,9 +278,22 @@ def test_une_reponse_trop_longue_est_signalee_pas_coupee_en_silence():
     assert TRONQUE not in json.dumps(parse("court"))
 
 
-@pytest.mark.parametrize("href", ["http://a.fr/\x00", "https://a.fr/\u202eevil", "http://a.fr/\n"])
+@pytest.mark.parametrize(
+    "href",
+    [
+        "http://a.fr/" + chr(0),
+        "http://a.fr/" + chr(0x1B),
+        "http://a.fr/" + chr(0x7F),
+        "https://a.fr/" + chr(0x202E) + "evil",
+        "http://a.fr/" + chr(0x2066) + "x",
+        "http://a.fr/" + chr(0x200E),
+        "http://a.fr/" + chr(0x200B),
+        "http://a.fr/" + chr(0xFEFF),
+    ],
+)
 def test_caracteres_de_controle_et_bidi_refuses_dans_les_liens(href):
-    assert parse(f"[x]({href})")[0]["inline"][0]["t"] != "a"
+    # Le jeton lien se forme (aucun espace) : c'est bien la liste blanche qui le refuse.
+    assert parse(f"[x]({href})") == [p(t("x"))]
 
 
 def test_la_page_gere_les_blocs_vides_ou_inconnus():
