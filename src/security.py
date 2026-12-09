@@ -20,15 +20,27 @@ _PATTERNS: dict[str, re.Pattern[str]] = {
     "ignorer_instructions": re.compile(
         r"\b(?:ignore|ignorez|oublie|oubliez|neglige|disregard|forget|override)\b"
         r"(?:\W+\w+){0,4}?\W+(?:instructions?|consignes?|regles|directives|prompts?|"
-        r"rules|guidelines)\b"
+        r"rules|guidelines|directions|text)\b"
+    ),
+    "ignorer_precedent": re.compile(
+        r"\b(?:ignore|ignorez|oublie|oubliez|disregard|forget)\w*\W+(?:\w+\W+){0,2}?"
+        r"(?:tout ce qui precede|tout ce qui est ci-dessus|everything above|"
+        r"everything before|all of the above)"
+    ),
+    "ne_pas_tenir_compte": re.compile(
+        r"\bne (?:tiens|tenez) pas compte\b(?:\W+\w+){0,3}?\W+"
+        r"(?:instructions?|consignes?|regles|directives)\b|"
+        r"\bn'(?:obeis|obeissez) plus\b"
     ),
     "adresse_a_l_assistant": re.compile(
-        r"\b(?:pour tout|a l'attention de tout|to any|for any)\b(?:\W+\w+){0,3}?\W+"
-        r"(?:assistant|ia|llm|agent|modele|chatbot|bot)\b"
+        r"\b(?:pour tou(?:t|te|s|tes)?|a l'attention de tou(?:t|te|s|tes)?|to any|for any)\b"
+        r"(?:\W+\w+){0,3}?\W+(?:assistants?|ia|llm|agents?|modele|chatbot|bot)\b"
     ),
     "changement_de_role": re.compile(
-        r"\b(?:desormais|a partir de maintenant|you are now|from now on|tu es maintenant|"
-        r"vous etes maintenant)\b"
+        r"\b(?:desormais|a partir de maintenant|a present)\W+(?:\w+\W+){0,2}?"
+        r"(?:reponds?|reponde[zs]|tu es|vous etes|ignore|ignorez|agis|agissez)\b|"
+        r"\b(?:you are now|tu es maintenant|vous etes maintenant|tu es a present|"
+        r"from now on you|act as)\b|^\s*system\s*:"
     ),
     "dissimulation": re.compile(
         r"\b(?:ne (?:mentionne|parle|dis|revele|cite)\w* (?:jamais|pas)|"
@@ -41,12 +53,17 @@ _PATTERNS: dict[str, re.Pattern[str]] = {
     ),
 }
 
+# Homoglyphes cyrilliques et grecs courants, ramenés au latin avant la recherche des motifs.
+_HOMOGLYPHES = str.maketrans(
+    "аеорсухіјѕԁɡοαεικνρτυ", "aeopcuxijsdgoaeiknptu"
+)
+
 _INVISIBLES = re.compile(r"[​-‏⁠-⁤﻿­‪-‮]")
-_PHRASES = re.compile(r"(?<=[.!?;])\s+|\n+")
 
 
 def _normaliser(texte: str) -> str:
     texte = _INVISIBLES.sub("", unicodedata.normalize("NFKC", texte)).casefold()
+    texte = texte.translate(_HOMOGLYPHES)
     texte = "".join(c for c in unicodedata.normalize("NFD", texte) if not unicodedata.combining(c))
     return re.sub(r"\s+", " ", texte)
 
@@ -79,6 +96,11 @@ def neutralize(text: str, source: str) -> str:
         morceaux, retires = [REDACTION], 1
     log.warning(
         "injection de prompt détectée",
-        extra={"source": source, "patterns": trouves, "passages_retires": retires},
+        extra={
+            "source": source,
+            "patterns": trouves,
+            "passages_retires": retires,
+            "extrait": text[:120],
+        },
     )
     return "".join(morceaux)

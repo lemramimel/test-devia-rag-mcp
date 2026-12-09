@@ -74,7 +74,7 @@ def _neutraliser(texte: str) -> str:
 def build_messages(question: str, hits: list[Hit]) -> list[dict[str, str]]:
     extraits = "\n\n".join(
         f"<extrait>\n{_echapper(h.citation)}\n"
-        f"{_neutraliser(neutralize(h.text, source=h.citation[1:-1]))}\n</extrait>"
+        f"{_neutraliser(neutralize(h.text, source=f"{h.file} › {h.section}"))}\n</extrait>"
         for h in hits
     )
     utilisateur = f"Extraits :\n\n{extraits}\n\nQuestion : {question}"
