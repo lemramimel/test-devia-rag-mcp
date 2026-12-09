@@ -1,6 +1,7 @@
 """API HTTP et page de chat : une fine couche au-dessus de l'agent (sans logique de routage)."""
 
 import asyncio
+import functools
 import json
 import logging
 import re
@@ -199,11 +200,16 @@ def create_app(
                 try:
                     # Refuser avant de payer l'agent si une borne de stockage est atteinte.
                     await asyncio.to_thread(store.verifier, cid)
+                    existait = await asyncio.to_thread(store.exists, cid)
+                    # L'historique vient de la base, jamais du client : il serait falsifiable.
+                    historique = await asyncio.to_thread(
+                        store.history, cid, MAX_MESSAGES_PAR_SESSION
+                    )
                 except LimiteAtteinte as limite:
                     return _erreur(str(limite), 409)
-                existait = await asyncio.to_thread(store.exists, cid)
-                # L'historique vient de la base, jamais du client : il serait falsifiable.
-                historique = await asyncio.to_thread(store.history, cid, MAX_MESSAGES_PAR_SESSION)
+                except Exception:
+                    log.exception("lecture de la conversation impossible")
+                    return _erreur("Erreur interne : réessayez.", 500)
                 try:
                     with request_context():
                         resultat = await asyncio.wait_for(
@@ -259,9 +265,24 @@ def create_app(
         cid = request.path_params["cid"]
         return cid if _ID_CONVERSATION.fullmatch(cid) else None
 
+    def protege(route):
+        """Une panne de la base donne un 500 JSON sans détail, et reste dans les logs."""
+
+        @functools.wraps(route)
+        async def enveloppe(request: Request) -> Response:
+            try:
+                return await route(request)
+            except Exception:
+                log.exception("erreur de la base des conversations")
+                return _erreur("Erreur interne : réessayez.", 500)
+
+        return enveloppe
+
+    @protege
     async def liste(request: Request) -> JSONResponse:
         return JSONResponse(await asyncio.to_thread(store.list))
 
+    @protege
     async def conversation(request: Request) -> Response:
         cid = _id_valide(request)
         if cid is None:

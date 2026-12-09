@@ -285,6 +285,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   async function api(methode, url, corps) {
     const options = { method: methode, headers: {} };
+    if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) {
+      options.signal = AbortSignal.timeout(15000); // jamais d'attente infinie (hors chat)
+    }
     if (corps !== undefined) {
       options.headers["Content-Type"] = "application/json";
       options.body = JSON.stringify(corps);
@@ -371,6 +374,10 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function nouvelle() {
     if (enCours || navigation) return;
+    reinitialiser();
+  }
+
+  function reinitialiser() {
     courante = nouvelIdentifiant();
     ecrire(CLE_CONVERSATION, courante);
     afficherAccueil();
@@ -428,19 +435,25 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function supprimer(conv) {
+    if (navigation) {
+      messageListe("Patientez : une conversation est en cours d'ouverture.");
+      return;
+    }
     if (enCours && conv.id === courante) {
       messageListe("Attendez la fin de la réponse avant de supprimer cette conversation.");
       return;
     }
-    const r = await api("DELETE", "/api/conversations/" + encodeURIComponent(conv.id));
-    if (!r.ok && r.statut !== 404) {
-      messageListe((r.donnees && r.donnees.error) || "Suppression impossible.");
-      return;
-    }
-    messageListe("");
-    if (conv.id === courante) {
+    navigation = true; // aucun envoi ni ouverture pendant la suppression
+    try {
+      const r = await api("DELETE", "/api/conversations/" + encodeURIComponent(conv.id));
+      if (!r.ok && r.statut !== 404) {
+        messageListe((r.donnees && r.donnees.error) || "Suppression impossible.");
+        return;
+      }
+      messageListe("");
+      if (conv.id === courante) reinitialiser();
+    } finally {
       navigation = false;
-      nouvelle();
     }
     chargerListe();
   }
@@ -504,15 +517,20 @@ document.addEventListener("DOMContentLoaded", () => {
 
   async function demarrer() {
     appliquerBarre(grandEcran.matches ? lire(CLE_BARRE) !== "fermee" : false);
-    const conversations = await chargerListe();
-    if (conversations && conversations.some((c) => c.id === courante)) {
-      navigation = false;
-      await ouvrir(courante);
-    } else {
-      courante = nouvelIdentifiant();
-      ecrire(CLE_CONVERSATION, courante);
+    try {
+      const conversations = await chargerListe();
+      // Liste indisponible (null) : on garde la conversation mémorisée sans la réécrire.
+      if (Array.isArray(conversations)) {
+        if (conversations.some((c) => c.id === courante)) {
+          await ouvrirSansGarde(courante);
+        } else {
+          courante = nouvelIdentifiant();
+          ecrire(CLE_CONVERSATION, courante);
+        }
+      }
+    } finally {
+      navigation = false; // quoi qu'il arrive, l'envoi redevient possible
     }
-    navigation = false;
   }
   demarrer();
 

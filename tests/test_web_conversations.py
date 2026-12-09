@@ -324,6 +324,8 @@ def test_une_erreur_sqlite_ne_fuit_pas_dans_les_routes_de_lecture_et_de_modifica
         ]
     for r in reponses:
         assert r.status_code == 500
+        assert r.headers["content-type"].startswith("application/json")
+        assert r.json()["error"]
         assert "secret" not in r.text and "sqlite" not in r.text.lower()
 
 
@@ -359,9 +361,7 @@ def test_les_limites_refusent_avant_d_appeler_l_agent(client, agent):
     assert len(agent.appels) == avant  # aucun appel (donc aucun coût) pour un tour refusé
 
 
-def test_base_illisible_ou_inaccessible_donne_une_erreur_claire_au_demarrage(
-    tmp_path, monkeypatch
-):
+def test_base_illisible_ou_inaccessible_donne_une_erreur_claire_au_demarrage(tmp_path, monkeypatch):
     from src.web.store import Store, StoreError
 
     corrompue = tmp_path / "c.db"
@@ -401,7 +401,8 @@ def test_chemin_de_base_vide_refuse(monkeypatch):
 # --- Page : courses et accessibilité ---------------------------------------------------------
 
 
-def test_le_script_bloque_l_envoi_pendant_l_ouverture_et_protege_les_courses():
+def test_non_regression_textuelle_du_script_courses_et_reseau():
+    """Garde-fou par lecture du code : le comportement réel a été vérifié à la main (README)."""
     js = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "navigation" in js and "enCours || navigation" in js
     assert "numero !== derniereListe" in js  # réponses de liste reçues dans le désordre
@@ -415,3 +416,29 @@ def test_le_tiroir_a_un_nom_accessible_et_les_actions_ne_dependent_pas_du_survol
     css = (STATIC / "style.css").read_text(encoding="utf-8").replace(" ", "")
     assert "@media(hover:hover)" in css
     assert "visibility:hidden" in css
+
+
+def test_une_panne_de_base_avant_l_agent_donne_un_500_json_sans_appeler_l_agent(monkeypatch, agent):
+    import sqlite3
+
+    app = _create_app(reglages(monkeypatch), fabrique_pour(agent), extra_hosts=["testserver"])
+    with TestClient(app, raise_server_exceptions=False) as c:
+
+        def casse(*a, **k):
+            raise sqlite3.OperationalError("unable to open /home/secret/x.db")
+
+        for nom in ("verifier", "exists", "history"):
+            vrai = getattr(app.state.store, nom)
+            monkeypatch.setattr(app.state.store, nom, casse)
+            r = chat(c)
+            monkeypatch.setattr(app.state.store, nom, vrai)
+            assert r.status_code == 500 and r.json()["error"] and "secret" not in r.text
+    assert agent.appels == []
+
+
+def test_le_script_ne_ecrase_pas_la_conversation_si_la_liste_est_indisponible():
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "Array.isArray(conversations)" in js
+    assert "finally" in js[js.index("async function demarrer") :]
+    assert "reinitialiser" in js and "navigation = false;\n      nouvelle()" not in js
+    assert "AbortSignal.timeout" in js

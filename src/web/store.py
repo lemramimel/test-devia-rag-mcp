@@ -61,6 +61,15 @@ def _titre(texte: str) -> str:
     return propre
 
 
+def _json_liste(texte: str) -> list[Any]:
+    """Une ligne corrompue ne doit pas rendre la conversation inouvrable."""
+    try:
+        valeur = json.loads(texte)
+    except ValueError:
+        return []
+    return valeur if isinstance(valeur, list) else []
+
+
 def _maintenant() -> str:
     return datetime.now(UTC).isoformat(timespec="microseconds")
 
@@ -124,8 +133,8 @@ class Store:
                 {
                     "role": r["role"],
                     "content": r["content"],
-                    "sources": json.loads(r["sources"]),
-                    "trace": json.loads(r["trace"]),
+                    "sources": _json_liste(r["sources"]),
+                    "trace": _json_liste(r["trace"]),
                     "created_at": r["created_at"],
                 }
                 for r in lignes
@@ -232,14 +241,22 @@ class Store:
         if not titre.strip():
             raise ValueError("le titre est vide")
         with self._verrou:
-            curseur = self._connexion.execute(
-                "UPDATE conversations SET title = ? WHERE id = ?", (propre, cid)
-            )
-            self._connexion.commit()
-            return curseur.rowcount > 0
+            try:
+                curseur = self._connexion.execute(
+                    "UPDATE conversations SET title = ? WHERE id = ?", (propre, cid)
+                )
+                self._connexion.commit()
+                return curseur.rowcount > 0
+            except BaseException:
+                self._connexion.rollback()  # sinon la transaction resterait ouverte
+                raise
 
     def delete(self, cid: str) -> bool:
         with self._verrou:
-            curseur = self._connexion.execute("DELETE FROM conversations WHERE id = ?", (cid,))
-            self._connexion.commit()
-            return curseur.rowcount > 0
+            try:
+                curseur = self._connexion.execute("DELETE FROM conversations WHERE id = ?", (cid,))
+                self._connexion.commit()
+                return curseur.rowcount > 0
+            except BaseException:
+                self._connexion.rollback()
+                raise

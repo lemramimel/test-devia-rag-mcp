@@ -201,3 +201,40 @@ def test_ajouter_un_tour_sans_creation_echoue_si_la_conversation_a_disparu(store
     assert store.exists(CID) is True
     store.add_turn(CID, "suite", "r2", [], [], creer=False)
     assert len(store.get(CID)["messages"]) == 4
+
+
+def test_un_renommage_ou_une_suppression_en_echec_ne_bloque_pas_les_tours_suivants(
+    store, monkeypatch
+):
+    tour(store)
+
+    class CommitEnEchec:
+        def __init__(self, vraie):
+            self._vraie, self.echecs = vraie, 1
+
+        def commit(self):
+            if self.echecs:
+                self.echecs -= 1
+                raise sqlite3.OperationalError("disque plein")
+            return self._vraie.commit()
+
+        def __getattr__(self, nom):
+            return getattr(self._vraie, nom)
+
+    for action in (lambda: store.rename(CID, "x"), lambda: store.delete(CID)):
+        monkeypatch.setattr(store, "_connexion", CommitEnEchec(store._connexion))
+        with pytest.raises(sqlite3.OperationalError):
+            action()
+        monkeypatch.undo()
+        assert store._connexion.in_transaction is False  # aucune transaction orpheline
+        tour(store, question="encore")  # BEGIN IMMEDIATE ne doit pas échouer
+    assert store.get(CID) is not None
+
+
+def test_une_ligne_json_corrompue_ne_rend_pas_la_conversation_inouvrable(store):
+    tour(store)
+    store._connexion.execute("UPDATE messages SET sources = 'pas du json', trace = '{}'")
+    store._connexion.commit()
+    messages = store.get(CID)["messages"]
+    assert messages[1]["content"] == "Sous 14 jours."
+    assert messages[1]["sources"] == [] and messages[1]["trace"] == []
