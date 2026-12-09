@@ -8,9 +8,9 @@ import time
 
 import pytest
 from mcp.server.fastmcp.exceptions import ToolError
-from mcp_server.server import create_server
 
 from mcp_server import pricing
+from mcp_server.server import create_server
 
 OUTILS = {"calculer_frais_expedition", "appliquer_remise", "convertir_devise"}
 
