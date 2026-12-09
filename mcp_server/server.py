@@ -5,18 +5,22 @@ import logging
 import os
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Annotated, Any
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import BaseModel, Field
 
-from mcp_server import pricing
+from mcp_server import orders, pricing
+from mcp_server.errors import ToolInputError
 
 log = logging.getLogger("mcp_server")
 
 TIMEOUT_ENV = "MCP_TOOL_TIMEOUT_S"
 TIMEOUT_DEFAUT_S = 10.0
+DB_ENV = "ORDERS_DB_PATH"
+DB_DEFAUT = "data/orders.db"
 
 
 def _timeout_depuis_env() -> float:
@@ -32,17 +36,21 @@ def _timeout_depuis_env() -> float:
     return valeur
 
 
-def create_server(timeout_s: float | None = None) -> FastMCP:
+def create_server(
+    timeout_s: float | None = None, orders_db: str | Path | None = None
+) -> FastMCP:
     delai = timeout_s if timeout_s is not None else _timeout_depuis_env()
     if not delai > 0:
         raise ValueError(f"{TIMEOUT_ENV} doit être un nombre de secondes strictement positif")
+    base = Path(orders_db or os.environ.get(DB_ENV) or DB_DEFAUT)
     # Pool dédié : un calcul bloqué après timeout ne retient pas l'arrêt de la boucle.
     pool = ThreadPoolExecutor(thread_name_prefix="mcp-tool")
     mcp = FastMCP(
-        "transalpes-calcul",
+        "transalpes",
         instructions=(
-            "Outils de calcul TransAlpes : frais d'expédition hors taxes, remise, conversion "
-            "de devise. Les montants sont en euros sauf mention contraire."
+            "Outils TransAlpes. Calcul : frais d'expédition hors taxes, remise, conversion de "
+            "devise (montants en euros sauf mention contraire). Commandes : statut, retards et "
+            "recherche par client dans une base en lecture seule."
         ),
     )
 
@@ -52,7 +60,7 @@ def create_server(timeout_s: float | None = None) -> FastMCP:
             return await asyncio.wait_for(
                 boucle.run_in_executor(pool, lambda: fonction(**kwargs)), timeout=delai
             )
-        except pricing.ToolInputError as exc:
+        except ToolInputError as exc:
             raise ToolError(str(exc)) from None
         except TimeoutError:
             log.warning("outil %s : délai de %s s dépassé", nom, delai)
@@ -153,6 +161,68 @@ def create_server(timeout_s: float | None = None) -> FastMCP:
             amount=amount,
             from_currency=from_currency,
             to_currency=to_currency,
+        )
+
+    def lire(methode: str, **kwargs: Any) -> BaseModel:
+        """Ouvre la base en lecture seule pour un appel, dans le thread qui l'exécute."""
+        with orders.OrderStore(base) as store:
+            return getattr(store, methode)(**kwargs)
+
+    @mcp.tool(
+        description=(
+            "Donne le statut d'une commande (colis) à partir de son numéro de suivi : statut "
+            "(Pris en charge, En transit, En agence, En livraison, Livré, Incident), motif "
+            "d'incident, client, transporteur, zone et date de livraison promise. Base en lecture "
+            "seule ; une erreur est renvoyée si le numéro n'existe pas."
+        )
+    )
+    async def statut_commande(
+        tracking_number: Annotated[
+            str, Field(description="Numéro de suivi : TA suivi de 10 chiffres, ex. TA0000001003.")
+        ],
+    ) -> orders.Order:
+        return await executer(
+            "statut_commande", lambda **kw: lire("order_status", **kw),
+            tracking_number=tracking_number,
+        )
+
+    @mcp.tool(
+        description=(
+            "Liste les commandes en retard : non livrées dont la date promise est dépassée, "
+            "les plus en retard d'abord, avec le nombre de jours de retard. `count` donne le "
+            "total même si la liste est tronquée par `limit`."
+        )
+    )
+    async def commandes_en_retard(
+        as_of: Annotated[
+            str | None, Field(description="Date de référence AAAA-MM-JJ ; par défaut aujourd'hui.")
+        ] = None,
+        limit: Annotated[
+            int, Field(ge=1, le=orders.LIMITE_MAX, description="Nombre maximal de commandes.")
+        ] = 20,
+    ) -> orders.LateOrders:
+        jour = orders.parse_date(as_of, "as_of") if as_of else None
+        return await executer(
+            "commandes_en_retard", lambda **kw: lire("late_orders", **kw), as_of=jour, limit=limit
+        )
+
+    @mcp.tool(
+        description=(
+            "Recherche les commandes d'un client par nom (texte partiel, sans tenir compte de la "
+            "casse). Renvoie le total trouvé et les commandes avec leur statut."
+        )
+    )
+    async def rechercher_commandes_client(
+        query: Annotated[
+            str, Field(min_length=2, max_length=100, description="Partie du nom du client.")
+        ],
+        limit: Annotated[
+            int, Field(ge=1, le=orders.LIMITE_MAX, description="Nombre maximal de commandes.")
+        ] = 20,
+    ) -> orders.CustomerOrders:
+        return await executer(
+            "rechercher_commandes_client", lambda **kw: lire("search_by_customer", **kw),
+            query=query, limit=limit,
         )
 
     return mcp

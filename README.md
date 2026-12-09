@@ -110,3 +110,24 @@ règles et arrondis de `corpus/tarifs-transport.md`), `appliquer_remise` et `con
 
 Limites : taux de change fixes ; la zone n'est pas déduite du pays (le LLM la choisit ; dédouanement suisse seulement si `destination_country` vaut « Suisse ») ; les données
 renvoyées par les outils ne sont pas encore filtrées contre l'injection (ticket #11).
+
+## Serveur MCP : domaine commandes (SQLite)
+
+```bash
+uv run python -m mcp_server.seed_orders      # génère data/orders.db (30 commandes fictives)
+```
+
+Trois outils en lecture seule, distincts du calcul : `statut_commande` (par numéro de suivi
+`TA` + 10 chiffres), `commandes_en_retard` (non livrées, date promise dépassée, `as_of` pour fixer
+la date) et `rechercher_commandes_client` (nom partiel). Chemin de la base : `ORDERS_DB_PATH`
+(défaut `data/orders.db`) ; base absente, l'outil renvoie un message qui indique la commande de
+génération. Les données sont fictives et déterministes (dates relatives au 2026-12-09).
+
+- **Lecture seule** : le fichier est ouvert en `mode=ro` avec `PRAGMA query_only`, une connexion par
+  appel (SQLite n'est pas partagé entre threads).
+- **Injection SQL** : requêtes à paramètres liés uniquement ; dans la recherche, `%`, `_` et `\` sont
+  échappés pour rester du texte. Le numéro de suivi est validé par expression régulière. Des tests
+  couvrent `'; DROP TABLE …`, `' OR '1'='1` et `UNION SELECT`.
+
+Limite : les noms de clients sont renvoyés tels quels au modèle ; le filtrage des sorties d'outils
+contre l'injection de prompts reste au ticket #11.
