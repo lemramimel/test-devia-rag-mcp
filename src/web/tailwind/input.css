@@ -73,6 +73,14 @@
       animation: none;
     }
   }
+  /* Barre de défilement fine et discrète, qui se renforce au survol (comme dans Claude). */
+  .scroll-discret {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--muted-foreground) / 0.25) transparent;
+  }
+  .scroll-discret:hover {
+    scrollbar-color: hsl(var(--muted-foreground) / 0.5) transparent;
+  }
   summary {
     list-style: none;
   }

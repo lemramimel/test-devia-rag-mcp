@@ -47,6 +47,7 @@ function identifiantSession() {
 
 document.addEventListener("DOMContentLoaded", () => {
   const messages = document.getElementById("messages");
+  const defilement = document.getElementById("defilement");
   const accueil = document.getElementById("accueil");
   const formulaire = document.getElementById("formulaire");
   const champ = document.getElementById("question");
@@ -69,7 +70,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function defiler() {
-    messages.scrollTop = messages.scrollHeight;
+    defilement.scrollTop = defilement.scrollHeight;
   }
 
   function ajouterUtilisateur(texte) {
@@ -77,17 +78,77 @@ document.addEventListener("DOMContentLoaded", () => {
     article.classList.add("justify-end");
     const bulle = article.querySelector(".bulle");
     bulle.classList.add("bg-primary", "text-primary-foreground", "border-transparent");
-    article.querySelector(".texte").textContent = texte;
+    const zone = article.querySelector(".texte");
+    zone.classList.add("whitespace-pre-wrap");
+    zone.textContent = texte;
     article.querySelector(".sources").remove();
     article.querySelector(".trace").remove();
     messages.appendChild(article);
     defiler();
   }
 
+  // Rendu des blocs Markdown envoyés par le serveur : uniquement des nœuds DOM et du texte.
+  const LIEN_SUR = /^(https?:\/\/|mailto:)/i;
+
+  function rendreInline(noeuds, parent) {
+    for (const n of noeuds) {
+      if (n.t === "b" || n.t === "i" || n.t === "code") {
+        const el = document.createElement(n.t === "b" ? "strong" : n.t === "i" ? "em" : "code");
+        if (n.t === "code") el.className = "rounded bg-muted px-1 py-0.5 font-mono text-xs";
+        el.textContent = n.v;
+        parent.appendChild(el);
+      } else if (n.t === "a" && LIEN_SUR.test(n.href)) {
+        const a = document.createElement("a");
+        a.className = "underline underline-offset-2";
+        a.href = n.href;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.textContent = n.v;
+        parent.appendChild(a);
+      } else {
+        parent.appendChild(document.createTextNode(n.v));
+      }
+    }
+  }
+
+  function rendreBlocs(blocs, repli, conteneur) {
+    if (!Array.isArray(blocs)) {
+      conteneur.classList.add("whitespace-pre-wrap");
+      conteneur.textContent = repli;
+      return;
+    }
+    for (const b of blocs) {
+      if (b.type === "ul" || b.type === "ol") {
+        const liste = document.createElement(b.type);
+        liste.className = "list-decimal space-y-1 pl-5";
+        if (b.type === "ul") liste.className = "list-disc space-y-1 pl-5";
+        for (const item of b.items) {
+          const li = document.createElement("li");
+          rendreInline(item, li);
+          liste.appendChild(li);
+        }
+        conteneur.appendChild(liste);
+      } else if (b.type === "code") {
+        const pre = document.createElement("pre");
+        pre.className = "overflow-x-auto rounded-md bg-muted p-2 font-mono text-xs";
+        const code = document.createElement("code");
+        code.textContent = b.text;
+        pre.appendChild(code);
+        conteneur.appendChild(pre);
+      } else {
+        const p = document.createElement("p");
+        p.className = "whitespace-pre-wrap";
+        if (b.type === "h") p.className = "font-semibold";
+        rendreInline(b.inline, p);
+        conteneur.appendChild(p);
+      }
+    }
+  }
+
   function ajouterReponse(donnees) {
     const article = cloner("tpl-message");
     article.querySelector(".bulle").classList.add("bg-card", "text-card-foreground");
-    article.querySelector(".texte").textContent = donnees.answer;
+    rendreBlocs(donnees.blocks, donnees.answer, article.querySelector(".texte"));
 
     const sources = article.querySelector(".sources");
     if (donnees.sources.length === 0) {
