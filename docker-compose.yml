@@ -8,13 +8,9 @@ services:
     image: transalpes-assistant:local
     profiles: [outils]
     command: ["python", "-m", "src.ingest"]
-    environment:
-      # Vide : l'application refuse de démarrer en citant OPENROUTER_API_KEY (le service mcp,
-      # lui, n'en a pas besoin).
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-anthropic/claude-sonnet-4.5}
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-qwen/qwen3-embedding-8b}
-      EMBEDDING_FALLBACK_MODEL: ${EMBEDDING_FALLBACK_MODEL:-intfloat/multilingual-e5-large}
+    env_file:
+      - path: .env
+        required: false
     volumes:
       - index:/app/data/index
 
@@ -25,13 +21,9 @@ services:
     command: ["python", "-m", "src.agent"]
     stdin_open: true
     tty: true
-    environment:
-      # Vide : l'application refuse de démarrer en citant OPENROUTER_API_KEY (le service mcp,
-      # lui, n'en a pas besoin).
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-anthropic/claude-sonnet-4.5}
-      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-qwen/qwen3-embedding-8b}
-      EMBEDDING_FALLBACK_MODEL: ${EMBEDDING_FALLBACK_MODEL:-intfloat/multilingual-e5-large}
+    env_file:
+      - path: .env
+        required: false
     volumes:
       - index:/app/data/index
 

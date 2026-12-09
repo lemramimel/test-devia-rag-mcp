@@ -35,14 +35,15 @@ contradiction du corpus). Les trois services sont indépendants et ne démarrent
 
 - **Image** : `python:3.12-slim`, dépendances exactement celles de `uv.lock` (sans les outils de
   développement), utilisateur non root, corpus et base de commandes fictive embarqués. La clé
-  OpenRouter n'est jamais dans l'image : elle est lue dans `.env` à l'exécution, et `.dockerignore`
-  exclut `.env`, `.git` et les données locales.
+  OpenRouter n'est jamais dans l'image : elle est lue dans `.env` à l'exécution (`env_file`, comme toute la configuration), et
+  `.dockerignore` exclut `.env`, `.git` et les données locales.
 - **Agent** : il lance lui-même son serveur MCP en sous-processus stdio dans son conteneur ; le service
   `mcp` sert à brancher un autre client MCP (`docker compose run --rm -T mcp`).
 - **Index** : volume Docker nommé `index`, partagé par `ingest` et `agent` ; `docker compose down -v`
   le supprime. Le build et le lancement du service `mcp` ne nécessitent aucune clé.
 
-Limites : le délai de 5 minutes n'a pas été mesuré avec une vraie clé dans l'environnement de
+Limites : si l'index est absent, le message d'erreur de l'agent cite la commande `uv` ; avec Docker,
+lancer `docker compose run --rm ingest` ; le délai de 5 minutes n'a pas été mesuré avec une vraie clé dans l'environnement de
 développement (le build, le serveur MCP et le refus sans clé sont vérifiés) ; l'image est
 reconstruite à chaque changement du code ; le mode embarqué de Qdrant ne permet pas de lancer
 `ingest` et `agent` en même temps.

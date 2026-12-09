@@ -1,4 +1,5 @@
 .env
+.env.*
 .git
 .github
 .githooks
@@ -15,3 +16,5 @@ _bmad-output
 .claude
 docs
 tests
+corpus/PIEGES.md
+corpus/README.md

@@ -36,8 +36,9 @@ def test_dockerfile_ne_copie_ni_secret_ni_index():
 
 def test_dockerignore_exclut_secrets_et_donnees_locales():
     lignes = {ligne.strip() for ligne in _lire(".dockerignore").splitlines()}
-    for motif in (".env", ".git", ".venv", "data/index", "data/orders.db"):
+    for motif in (".env", ".env.*", ".git", ".venv", "data/index", "data/orders.db"):
         assert motif in lignes, motif
+    assert "corpus/PIEGES.md" in lignes  # liste des pièges réservée aux développeurs
 
 
 def test_compose_declare_agent_serveur_mcp_et_ingestion():
@@ -54,14 +55,44 @@ def test_serveur_mcp_independant_sans_cle():
     assert "depends_on" not in services["agent"]  # l'agent lance son propre serveur MCP
 
 
-def test_agent_et_ingestion_exigent_la_cle_sans_la_ecrire():
+def test_cle_lue_dans_env_a_l_execution_jamais_ecrite():
     compose = _lire("docker-compose.yml")
     services = _services(compose)
     for nom in ("agent", "ingest"):
-        assert re.search(r"OPENROUTER_API_KEY: \$\{OPENROUTER_API_KEY:-\}", services[nom])
-    assert not re.search(r"sk-[A-Za-z0-9]", compose)
+        assert re.search(r"env_file:\n\s+- path: \.env\n\s+required: false", services[nom])
+    assert "env_file" not in services["mcp"]
+    assert "OPENROUTER_API_KEY" not in compose and not re.search(r"sk-[A-Za-z0-9]", compose)
     assert "src.agent" in services["agent"] and "src.ingest" in services["ingest"]
     assert "stdin_open: true" in services["agent"] and "tty: true" in services["agent"]
+
+
+def test_sans_cle_le_conteneur_refuse_en_citant_la_variable(monkeypatch):
+    import pytest
+
+    from src.config import ConfigError, load_settings
+
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    with pytest.raises(ConfigError, match="OPENROUTER_API_KEY"):
+        load_settings(env_file=None)
+
+
+def test_modules_lances_par_docker_et_uv_existent():
+    import importlib.util
+
+    for module in ("src.agent", "src.ingest", "mcp_server", "mcp_server.seed_orders"):
+        assert importlib.util.find_spec(module), module
+
+
+def test_commandes_du_readme_correspondent_aux_services():
+    services = _services(_lire("docker-compose.yml"))
+    readme = _lire("README.md")
+    for nom, module in (("ingest", "src.ingest"), ("agent", "src.agent"), ("mcp", "mcp_server")):
+        assert f'"-m", "{module}"' in services[nom]
+    assert "uv run python -m src.agent" in readme
+
+
+def test_dockerfile_image_uv_epinglee():
+    assert re.search(r"/uv:\d+\.\d+\.\d+ ", _lire("Dockerfile"))
 
 
 def test_index_partage_par_un_volume_nomme():
