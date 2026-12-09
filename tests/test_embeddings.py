@@ -95,3 +95,36 @@ def test_dimension_changeante_entre_deux_lots_refusee():
 
     with pytest.raises(EmbeddingError, match="dimension"):
         OpenRouterEmbedder(Derive(), "m/x", batch_size=1).embed(["a", "b"])
+
+
+def test_e5_prefixe_les_documents_et_les_requetes():
+    client = FakeClient()
+    emb = OpenRouterEmbedder(client, "intfloat/multilingual-e5-large")
+    emb.embed(["un document"])
+    emb.embed_query("une question")
+    assert client.calls[0]["input"] == ["passage: un document"]
+    assert client.calls[1]["input"] == ["query: une question"]
+
+
+def test_qwen3_donne_une_instruction_a_la_requete_seulement():
+    client = FakeClient()
+    emb = OpenRouterEmbedder(client, "qwen/qwen3-embedding-8b")
+    emb.embed(["un document"])
+    emb.embed_query("une question")
+    assert client.calls[0]["input"] == ["un document"]
+    requete = client.calls[1]["input"][0]
+    assert requete.startswith("Instruct: ") and requete.endswith("\nQuery:une question")
+
+
+def test_modele_inconnu_aucun_prefixe():
+    client = FakeClient()
+    emb = OpenRouterEmbedder(client, "autre/modele")
+    emb.embed(["doc"])
+    emb.embed_query("q")
+    assert [c["input"] for c in client.calls] == [["doc"], ["q"]]
+
+
+def test_embed_query_renvoie_un_vecteur_et_propage_les_erreurs():
+    assert len(OpenRouterEmbedder(FakeClient(dim=4), "m/x").embed_query("q")) == 4
+    with pytest.raises(EmbeddingError):
+        OpenRouterEmbedder(FakeClient(error=openai.OpenAIError("x")), "m/x").embed_query("q")

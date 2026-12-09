@@ -155,3 +155,11 @@ def test_chevauchement_incoherent_refuse(monkeypatch, max_chars, overlap):
     monkeypatch.setenv("CHUNK_OVERLAP", overlap)
     with pytest.raises(ConfigError, match="CHUNK"):
         load_settings(env_file=None)
+
+
+def test_top_k_de_recherche_par_defaut_et_validation(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    assert load_settings(env_file=None).retrieval_top_k == 5
+    monkeypatch.setenv("RETRIEVAL_TOP_K", "0")
+    with pytest.raises(ConfigError, match="RETRIEVAL_TOP_K"):
+        load_settings(env_file=None)

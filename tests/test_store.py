@@ -108,3 +108,23 @@ def test_enregistrements_et_mise_a_jour_de_payload(tmp_path):
         store.set_payload(_item(1)[0], {"file": "f1.md", "n": 99})
         assert store.records() == {_item(1)[0]: {"file": "f1.md", "n": 99}}
         assert store.dimension == 3
+
+
+def test_recherche_par_similarite_renvoie_id_score_et_payload(tmp_path):
+    with VectorStore(tmp_path / "idx") as store:
+        store.reset("m/x", dim=3)
+        store.upsert(
+            [
+                (_item(1)[0], [1.0, 0.0, 0.0], {"file": "a.md"}),
+                (_item(2)[0], [0.0, 1.0, 0.0], {"file": "b.md"}),
+            ]
+        )
+        resultats = store.search([1.0, 0.1, 0.0], limit=5)
+    assert [r[0] for r in resultats] == [_item(1)[0], _item(2)[0]]
+    assert resultats[0][1] > resultats[1][1]
+    assert resultats[0][2] == {"file": "a.md"}
+
+
+def test_recherche_sur_index_vide(tmp_path):
+    with VectorStore(tmp_path / "idx") as store:
+        assert store.search([1.0, 0.0, 0.0], limit=3) == []
