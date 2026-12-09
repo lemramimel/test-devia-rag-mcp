@@ -19,6 +19,7 @@ OUTILS = {
     "statut_commande",
     "commandes_en_retard",
     "rechercher_commandes_client",
+    "jours_feries",
 }
 
 
