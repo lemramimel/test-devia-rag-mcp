@@ -381,6 +381,8 @@ routage, et lit les sources dans les résultats réussis de `rechercher_corpus` 
 Limites : sans authentification ni comptes, toutes les conversations de l'instance sont visibles de
 quiconque l'atteint (usage local, une seule personne) ; base non chiffrée ; pas de recherche dans les
 conversations ni de migration de schéma ; une question en cours bloque le changement de conversation ;
+un seul processus serveur (l'index Qdrant embarqué le impose ; la base utilise `BEGIN IMMEDIATE`) ;
+un volume nommé Docker est nécessaire pour la base (un montage de dossier appartenant à root échoue) ;
 sans authentification, pensé pour un usage local (ne pas l'exposer sur un réseau ; un autre
 nom d'hôte, par exemple derrière un proxy, demande `--allowed-host`, sinon « Invalid host header ») ;
 le message de démarrage « sans authentification » apparaît aussi sous Docker, où la publication reste
@@ -389,7 +391,8 @@ questions sont traitées une à la fois (un agent partagé ; 5 requêtes au plus
 tour est abandonné après 180 s, mais ses threads d'appel au modèle peuvent finir en arrière-plan : le
 message 504 demande de patienter) ; réponse affichée d'un bloc, sans
 streaming ; l'index Qdrant embarqué n'admet qu'un processus : la CLI et le serveur web ne se lancent
-pas en même temps. Le rendu visuel a été vérifié à la main (clair, sombre, mobile), pas par un test
+pas en même temps. Le rendu visuel et la barre latérale (ouverture, renommage, suppression, tiroir mobile, Échap) ont
+été vérifiés à la main (clair, sombre, mobile), pas par un test
 automatique : les tests lisent le code de la page (aucun `innerHTML`, aucune ressource externe,
 toute classe utilisée a sa règle CSS) sans l'exécuter dans un navigateur.
 

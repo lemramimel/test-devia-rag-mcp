@@ -297,3 +297,121 @@ def test_les_conversations_sont_sur_un_volume_docker_et_hors_du_depot():
     assert "mkdir -p /app/data/index /app/data/web" in _lire("Dockerfile")
     assert "data/web/" in (ROOT / ".gitignore").read_text()
     assert "data/web" in (ROOT / ".dockerignore").read_text()
+
+
+# --- Seconde série : erreurs de base, démarrage, bornes cohérentes -------------------------
+
+
+def test_une_erreur_sqlite_ne_fuit_pas_dans_les_routes_de_lecture_et_de_modification(
+    monkeypatch, agent
+):
+    import sqlite3
+
+    app = _create_app(reglages(monkeypatch), fabrique_pour(agent), extra_hosts=["testserver"])
+    with TestClient(app, raise_server_exceptions=False) as c:
+        chat(c)
+
+        def casse(*a, **k):
+            raise sqlite3.OperationalError("unable to open /home/secret/chemin.db")
+
+        for nom in ("list", "get", "delete", "rename"):
+            monkeypatch.setattr(app.state.store, nom, casse)
+        reponses = [
+            c.get("/api/conversations"),
+            c.get(f"/api/conversations/{A}"),
+            c.patch(f"/api/conversations/{A}", json={"title": "x"}),
+            c.delete(f"/api/conversations/{A}"),
+        ]
+    for r in reponses:
+        assert r.status_code == 500
+        assert "secret" not in r.text and "sqlite" not in r.text.lower()
+
+
+def test_la_conversation_supprimee_entre_renommage_et_relecture_donne_404(monkeypatch, agent):
+    app = _create_app(reglages(monkeypatch), fabrique_pour(agent), extra_hosts=["testserver"])
+    with TestClient(app) as c:
+        chat(c)
+        vrai_get = app.state.store.get
+        monkeypatch.setattr(app.state.store, "get", lambda cid: None)
+        assert c.patch(f"/api/conversations/{A}", json={"title": "x"}).status_code == 404
+        monkeypatch.setattr(app.state.store, "get", vrai_get)
+
+
+def test_la_reponse_est_identique_a_l_ecran_et_en_base_meme_tronquee(monkeypatch):
+    from src.web.store import MAX_MESSAGE_CHARS
+
+    class Bavard:
+        async def run(self, question, history=None):
+            return AgentResult(answer="m" * (MAX_MESSAGE_CHARS + 900))
+
+    app = _create_app(reglages(monkeypatch), fabrique_pour(Bavard()), extra_hosts=["testserver"])
+    with TestClient(app) as c:
+        corps = chat(c).json()
+        stockee = c.get(f"/api/conversations/{A}").json()["messages"][1]["content"]
+    assert len(corps["answer"]) == MAX_MESSAGE_CHARS and corps["answer"] == stockee
+
+
+def test_les_limites_refusent_avant_d_appeler_l_agent(client, agent):
+    for _ in range(MAX_MESSAGES_PAR_CONVERSATION // 2):
+        chat(client)
+    avant = len(agent.appels)
+    assert chat(client).status_code == 409
+    assert len(agent.appels) == avant  # aucun appel (donc aucun coût) pour un tour refusé
+
+
+def test_base_illisible_ou_inaccessible_donne_une_erreur_claire_au_demarrage(
+    tmp_path, monkeypatch
+):
+    from src.web.store import Store, StoreError
+
+    corrompue = tmp_path / "c.db"
+    corrompue.write_bytes(b"ceci n'est pas une base SQLite" * 50)
+    with pytest.raises(StoreError, match="inaccessible"):
+        Store(str(corrompue))
+    fichier = tmp_path / "fichier"
+    fichier.write_text("x")
+    with pytest.raises(StoreError, match="inaccessible"):
+        Store(str(fichier / "sous" / "c.db"))  # le « dossier » parent est un fichier
+    app_cassee = None
+    with pytest.raises(StoreError):
+        app_cassee = _create_app(reglages(monkeypatch, corrompue), fabrique_pour(Agent()))
+    assert app_cassee is None
+
+
+def test_le_lancement_affiche_l_erreur_de_base_sans_trace(monkeypatch, tmp_path, capsys):
+    from src.web.__main__ import main
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    monkeypatch.setenv("WEB_DB_PATH", str(tmp_path))  # un dossier : illisible comme base
+    code = main([], env_file=None, serve=lambda *a, **k: pytest.fail("ne doit pas démarrer"))
+    assert code == 1
+    erreur = capsys.readouterr().err
+    assert "erreur" in erreur and "Traceback" not in erreur
+
+
+def test_chemin_de_base_vide_refuse(monkeypatch):
+    from src.config import ConfigError
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    monkeypatch.setenv("WEB_DB_PATH", "")
+    with pytest.raises(ConfigError, match="WEB_DB_PATH"):
+        load_settings(env_file=None)
+
+
+# --- Page : courses et accessibilité ---------------------------------------------------------
+
+
+def test_le_script_bloque_l_envoi_pendant_l_ouverture_et_protege_les_courses():
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "navigation" in js and "enCours || navigation" in js
+    assert "numero !== derniereListe" in js  # réponses de liste reçues dans le désordre
+    assert "statut: 0" in js  # un réseau coupé ne lève pas de promesse rejetée
+    assert "> 400" in js  # le second clic de suppression doit être délibéré
+
+
+def test_le_tiroir_a_un_nom_accessible_et_les_actions_ne_dependent_pas_du_survol_tactile():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert re.search(r'<aside\b[^>]*aria-label="[^"]+"', html)
+    css = (STATIC / "style.css").read_text(encoding="utf-8").replace(" ", "")
+    assert "@media(hover:hover)" in css
+    assert "visibility:hidden" in css

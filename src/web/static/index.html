@@ -11,7 +11,7 @@
 <body class="bg-background text-foreground antialiased">
   <div class="flex h-[100dvh]">
     <div id="fond-barre" class="fixed inset-0 z-30 hidden bg-black/50 md:hidden" aria-hidden="true"></div>
-    <aside id="barre" data-ouverte="false" class="barre fixed inset-y-0 left-0 z-40 flex w-72 -translate-x-full flex-col border-r bg-card text-card-foreground transition-transform md:static md:translate-x-0">
+    <aside id="barre" aria-label="Historique des conversations" data-ouverte="false" class="barre fixed inset-y-0 left-0 z-40 flex w-72 -translate-x-full flex-col border-r bg-card text-card-foreground transition-transform md:static md:translate-x-0">
       <div class="p-3">
         <button id="nouvelle" type="button" class="btn btn-outline h-10 w-full justify-start gap-2">
           <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
@@ -82,7 +82,7 @@
   </template>
 
   <template id="tpl-conversation">
-    <li class="conv-item group">
+    <li class="conv-item">
       <button type="button" class="conv-titre" data-action="ouvrir"></button>
       <button type="button" class="conv-action" data-action="renommer" aria-label="Renommer la conversation">
         <svg class="h-4 w-4" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>

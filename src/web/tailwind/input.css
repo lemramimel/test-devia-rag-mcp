@@ -84,9 +84,14 @@
   /* Barre latérale : tiroir sur mobile, colonne repliable sur grand écran. */
   .barre[data-ouverte="true"] {
     transform: none;
+    visibility: visible;
+    transition-property: transform, visibility;
+    transition-delay: 0s, 0s;
   }
   .barre[data-ouverte="false"] {
-    visibility: hidden;
+    visibility: hidden; /* sorti de l'ordre de tabulation, après l'animation de fermeture */
+    transition-property: transform, visibility;
+    transition-delay: 0s, 0.15s;
   }
   @media (min-width: 768px) {
     .barre[data-ouverte="false"] {
@@ -141,10 +146,17 @@
   .conv-action {
     @apply inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground
       hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2
-      focus-visible:ring-ring md:opacity-0 md:group-hover:opacity-100 md:focus-visible:opacity-100;
+      focus-visible:ring-ring;
   }
-  .conv-item:focus-within .conv-action {
-    @apply md:opacity-100;
+  /* Actions visibles au survol ou au clavier seulement si un survol existe (pas au tactile). */
+  @media (hover: hover) and (min-width: 768px) {
+    .conv-action {
+      opacity: 0;
+    }
+    .conv-item:hover .conv-action,
+    .conv-item:focus-within .conv-action {
+      opacity: 1;
+    }
   }
   .conv-titre-edition {
     @apply h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-sm

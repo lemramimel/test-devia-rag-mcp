@@ -64,6 +64,8 @@ document.addEventListener("DOMContentLoaded", () => {
   const grandEcran = window.matchMedia("(min-width: 768px)");
   let courante = lire(CLE_CONVERSATION) || nouvelIdentifiant();
   let enCours = false;
+  let navigation = true; // ouverture d'une conversation en cours : pas d'envoi
+  let derniereListe = 0;
 
   document.getElementById("theme").addEventListener("click", () => {
     const suivant = document.documentElement.classList.contains("dark") ? "light" : "dark";
@@ -232,7 +234,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function envoyer(question) {
-    if (enCours) return;
+    if (enCours || navigation) return;
     enCours = true;
     bouton.disabled = true;
     champ.value = "";
@@ -287,7 +289,12 @@ document.addEventListener("DOMContentLoaded", () => {
       options.headers["Content-Type"] = "application/json";
       options.body = JSON.stringify(corps);
     }
-    const reponse = await fetch(url, options);
+    let reponse;
+    try {
+      reponse = await fetch(url, options);
+    } catch (e) {
+      return { ok: false, statut: 0, donnees: { error: "Serveur injoignable." } };
+    }
     let donnees = null;
     if (reponse.status !== 204) {
       try {
@@ -338,7 +345,16 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function ouvrir(id) {
-    if (enCours) return;
+    if (enCours || navigation) return;
+    navigation = true;
+    try {
+      await ouvrirSansGarde(id);
+    } finally {
+      navigation = false;
+    }
+  }
+
+  async function ouvrirSansGarde(id) {
     const r = await api("GET", "/api/conversations/" + encodeURIComponent(id));
     if (!r.ok) {
       messageListe((r.donnees && r.donnees.error) || "Conversation introuvable.");
@@ -354,7 +370,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function nouvelle() {
-    if (enCours) return;
+    if (enCours || navigation) return;
     courante = nouvelIdentifiant();
     ecrire(CLE_CONVERSATION, courante);
     afficherAccueil();
@@ -396,10 +412,12 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function confirmerSuppression(bouton, conv) {
     if (bouton.dataset.confirmer === "oui") {
-      supprimer(conv);
+      // Un double clic ne vaut pas confirmation : le second clic doit être délibéré.
+      if (Date.now() - Number(bouton.dataset.instant) > 400) supprimer(conv);
       return;
     }
     bouton.dataset.confirmer = "oui";
+    bouton.dataset.instant = String(Date.now());
     bouton.setAttribute("aria-label", "Confirmer la suppression");
     bouton.classList.add("text-destructive");
     setTimeout(() => {
@@ -410,13 +428,20 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function supprimer(conv) {
+    if (enCours && conv.id === courante) {
+      messageListe("Attendez la fin de la réponse avant de supprimer cette conversation.");
+      return;
+    }
     const r = await api("DELETE", "/api/conversations/" + encodeURIComponent(conv.id));
     if (!r.ok && r.statut !== 404) {
       messageListe((r.donnees && r.donnees.error) || "Suppression impossible.");
       return;
     }
     messageListe("");
-    if (conv.id === courante) nouvelle();
+    if (conv.id === courante) {
+      navigation = false;
+      nouvelle();
+    }
     chargerListe();
   }
 
@@ -435,13 +460,9 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   async function chargerListe() {
-    let r;
-    try {
-      r = await api("GET", "/api/conversations");
-    } catch (e) {
-      messageListe("Serveur injoignable.");
-      return null;
-    }
+    const numero = ++derniereListe;
+    const r = await api("GET", "/api/conversations");
+    if (numero !== derniereListe) return null; // une réponse plus récente existe
     if (!r.ok || !Array.isArray(r.donnees)) {
       messageListe((r.donnees && r.donnees.error) || "Liste indisponible.");
       return null;
@@ -466,7 +487,10 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   basculeBarre.addEventListener("click", () => appliquerBarre(!barreOuverte()));
-  fondBarre.addEventListener("click", () => appliquerBarre(false));
+  fondBarre.addEventListener("click", () => {
+    appliquerBarre(false);
+    basculeBarre.focus();
+  });
   document.addEventListener("keydown", (evt) => {
     if (evt.key === "Escape" && !grandEcran.matches && barreOuverte()) {
       appliquerBarre(false);
@@ -482,18 +506,20 @@ document.addEventListener("DOMContentLoaded", () => {
     appliquerBarre(grandEcran.matches ? lire(CLE_BARRE) !== "fermee" : false);
     const conversations = await chargerListe();
     if (conversations && conversations.some((c) => c.id === courante)) {
+      navigation = false;
       await ouvrir(courante);
     } else {
       courante = nouvelIdentifiant();
       ecrire(CLE_CONVERSATION, courante);
     }
+    navigation = false;
   }
   demarrer();
 
   formulaire.addEventListener("submit", (evt) => {
     evt.preventDefault();
     const question = champ.value.trim();
-    if (!question || enCours) return;
+    if (!question || enCours || navigation) return;
     envoyer(question);
   });
 

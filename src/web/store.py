@@ -40,6 +40,10 @@ CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id
 """
 
 
+class StoreError(Exception):
+    """La base des conversations est inaccessible ou illisible."""
+
+
 class ConversationIntrouvable(Exception):
     """La conversation n'existe pas (ou plus)."""
 
@@ -64,16 +68,21 @@ def _maintenant() -> str:
 class Store:
     def __init__(self, chemin: str):
         en_memoire = chemin == ":memory:"
-        if not en_memoire:
-            Path(chemin).parent.mkdir(parents=True, exist_ok=True)
         self._verrou = threading.RLock()
-        self._connexion = sqlite3.connect(chemin, check_same_thread=False, timeout=5.0)
-        self._connexion.row_factory = sqlite3.Row
-        with self._verrou:
+        self._connexion: sqlite3.Connection | None = None
+        try:
+            if not en_memoire:
+                Path(chemin).parent.mkdir(parents=True, exist_ok=True)
+            self._connexion = sqlite3.connect(chemin, check_same_thread=False, timeout=5.0)
+            self._connexion.row_factory = sqlite3.Row
             self._connexion.execute("PRAGMA foreign_keys = ON")
             if not en_memoire:
                 self._connexion.execute("PRAGMA journal_mode = WAL")
             self._connexion.executescript(_SCHEMA)
+        except (sqlite3.Error, OSError) as exc:
+            if self._connexion is not None:
+                self._connexion.close()
+            raise StoreError(f"base des conversations inaccessible ({chemin}) : {exc}") from exc
 
     def close(self) -> None:
         with self._verrou:
@@ -171,6 +180,8 @@ class Store:
         """Ajoute une question et sa réponse ; crée la conversation si besoin. Rend son titre."""
         with self._verrou:
             try:
+                # Verrou d'écriture avant les contrôles : plusieurs processus ne se doublent pas.
+                self._connexion.execute("BEGIN IMMEDIATE")
                 ligne = self._connexion.execute(
                     "SELECT title FROM conversations WHERE id = ?", (cid,)
                 ).fetchone()

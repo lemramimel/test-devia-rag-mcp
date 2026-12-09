@@ -26,7 +26,7 @@ from src.config import Settings
 from src.logging_setup import request_context
 from src.rag.errors import RagError
 from src.web.markdown import parse as parse_markdown
-from src.web.store import ConversationIntrouvable, LimiteAtteinte, Store
+from src.web.store import MAX_MESSAGE_CHARS, ConversationIntrouvable, LimiteAtteinte, Store
 
 log = logging.getLogger("web")
 
@@ -223,12 +223,14 @@ def create_app(
                     log.exception("erreur inattendue pendant le traitement d'une question")
                     return _erreur("Erreur interne : réessayez.", 500)
                 sources, trace = _sources(resultat.trace), _trace_publique(resultat.trace)
+                # Même texte à l'écran et en base : la réouverture ne diffère pas.
+                reponse = resultat.answer[:MAX_MESSAGE_CHARS]
                 try:
                     titre = await asyncio.to_thread(
                         store.add_turn,
                         cid,
                         question,
-                        resultat.answer,
+                        reponse,
                         sources,
                         trace,
                         creer=not existait,
@@ -246,8 +248,8 @@ def create_app(
             {
                 "conversation_id": cid,
                 "title": titre,
-                "answer": resultat.answer,
-                "blocks": await asyncio.to_thread(parse_markdown, resultat.answer),
+                "answer": reponse,
+                "blocks": await asyncio.to_thread(parse_markdown, reponse),
                 "sources": sources,
                 "trace": trace,
             }
@@ -282,6 +284,8 @@ def create_app(
             if not await asyncio.to_thread(store.rename, cid, titre):
                 return _erreur("Conversation introuvable.", 404)
             conv = await asyncio.to_thread(store.get, cid)
+            if conv is None:  # supprimée entre le renommage et la relecture
+                return _erreur("Conversation introuvable.", 404)
             return JSONResponse({"id": cid, "title": conv["title"]})
         conv = await asyncio.to_thread(store.get, cid)
         if conv is None:

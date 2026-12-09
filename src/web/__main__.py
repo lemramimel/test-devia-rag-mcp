@@ -10,6 +10,7 @@ import uvicorn
 from src.config import ConfigError, load_settings
 from src.logging_setup import configure_logging
 from src.web.app import AgentFactory, create_app
+from src.web.store import StoreError
 
 
 def main(
@@ -42,7 +43,11 @@ def main(
             "ne pas exposer cette page sur un réseau non fiable.",
             file=sys.stderr,
         )
-    app = create_app(settings, agent_factory, extra_hosts=args.allowed_host)
+    try:
+        app = create_app(settings, agent_factory, extra_hosts=args.allowed_host)
+    except StoreError as exc:
+        print(f"erreur : {exc}", file=sys.stderr)
+        return 1
     serve(app, host=args.host, port=args.port, log_config=None)
     return 0
 
