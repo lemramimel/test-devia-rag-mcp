@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     retrieval_threshold: float = 0.35
     # Nombre d'extraits fusionnés transmis au modèle.
     retrieval_top_k: int = Field(5, ge=1)
+    # Reranking des candidats de la recherche hybride ; vide = désactivé.
+    rerank_model: str = "cohere/rerank-5-fast"
+    rerank_candidates: int = Field(20, ge=1)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
     @field_validator("openrouter_api_key")

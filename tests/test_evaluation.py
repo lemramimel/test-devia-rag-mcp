@@ -308,7 +308,7 @@ def fabrique(model):
 
 ENV = (
     "OPENROUTER_API_KEY=cle-de-test\nEMBEDDING_MODEL=bag/a\n"
-    "EMBEDDING_FALLBACK_MODEL=bag/c\nRETRIEVAL_THRESHOLD=0.35\n"
+    "EMBEDDING_FALLBACK_MODEL=bag/c\nRETRIEVAL_THRESHOLD=0.35\nRERANK_MODEL=\n"
 )
 
 
@@ -319,9 +319,15 @@ def env_file(tmp_path):
     return str(f)
 
 
-def lancer(args, env_file, agent_factory=parfait, embedder_factory=lambda m: BagEmbedder(m)):
+def lancer(
+    args, env_file, agent_factory=parfait, embedder_factory=lambda m: BagEmbedder(m), reranker=None
+):
     return cli.main(
-        args, env_file=env_file, embedder_factory=embedder_factory, agent_factory=agent_factory
+        args,
+        env_file=env_file,
+        embedder_factory=embedder_factory,
+        agent_factory=agent_factory,
+        reranker=reranker,
     )
 
 
