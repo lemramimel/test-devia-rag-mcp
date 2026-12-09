@@ -55,7 +55,7 @@ def test_troncature_avant_normalisation(monkeypatch):
         return vrai(forme, texte)
 
     monkeypatch.setattr(web.unicodedata, "normalize", espion)
-    run("FR", 2026, transport=un("a" * 500_000))
+    run("FR", 2026, transport=un("a" * 400_000))
     assert longueurs and max(longueurs) <= 4 * web.NOM_MAX
 
 
