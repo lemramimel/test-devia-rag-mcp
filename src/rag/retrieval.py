@@ -13,8 +13,8 @@ from src.rag.store import IndexLockedError, VectorStore
 
 _MOTS_VIDES = frozenset(
     "le la les l un une des de du d et ou en au aux a ce ces cet cette ca que qui quoi "
-    "dans sur sous par pour avec sans est sont etre il elle ils elles on je tu nous vous "
-    "se sa son ses leur leurs mon ma mes ne pas plus y s c j m n t qu".split()
+    "dans sur par pour avec est sont etre il elle ils elles on je tu nous vous "
+    "se sa son ses leur leurs mon ma mes ne y s c j m n t qu".split()
 )
 _MOT = re.compile(r"[a-z0-9]+")
 _RRF_K = 60
@@ -87,7 +87,10 @@ class Hit:
 
     @property
     def citation(self) -> str:
-        return f"[{self.file} › {self.section}]"
+        """Référence `[fichier › section]` ; les crochets du titre deviennent des parenthèses."""
+        fichier = self.file.replace("[", "(").replace("]", ")")
+        section = self.section.replace("[", "(").replace("]", ")")
+        return f"[{fichier} › {section}]"
 
 
 @dataclass(frozen=True)
@@ -127,7 +130,8 @@ class Retriever:
             modele = store.model
             if modele is None or store.count() == 0:
                 raise RagError(
-                    f"index absent ou vide : lancer `uv run python -m src.ingest` ({index_dir})"
+                    "index absent, vide ou d'un ancien format : "
+                    f"lancer `uv run python -m src.ingest` ({index_dir})"
                 )
             return cls(store, embedder_factory(modele))
         except BaseException:
@@ -154,8 +158,9 @@ class Retriever:
             raise RagError(f"embedding de la question impossible : {exc}") from exc
         candidats = max(top_k * 4, 20)
         denses = {
-            id_: min(max(score, 0.0), 1.0) if math.isfinite(score) else 0.0
+            id_: min(max(score, 0.0), 1.0)  # un cosinus négatif vaut « aucune proximité »
             for id_, score, _ in self._store.search(vecteur, limit=candidats)
+            if math.isfinite(score)  # NaN ou infini : point écarté
         }
         lexicaux = {
             id_: s

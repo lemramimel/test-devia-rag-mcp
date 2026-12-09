@@ -8,6 +8,8 @@ from pathlib import Path
 from qdrant_client import QdrantClient, models
 
 COLLECTION = "transalpes_corpus"
+# À incrémenter quand la nature des vecteurs change (préfixes de modèle…) : reconstruction.
+INDEX_SCHEMA = 2
 _LOT = 64
 
 Item = tuple[str, list[float], dict]
@@ -55,6 +57,8 @@ class VectorStore:
             vecteurs = self._client.get_collection(self._collection).config.params.vectors
             if getattr(vecteurs, "size", None) != meta["dimension"]:
                 return None
+            if meta.get("schema") != INDEX_SCHEMA:
+                return None
             return meta if meta.get("embedding_model") else None
         except (OSError, ValueError, KeyError, TypeError):
             return None
@@ -82,7 +86,7 @@ class VectorStore:
             self._collection,
             vectors_config=models.VectorParams(size=dim, distance=models.Distance.COSINE),
         )
-        meta = {"embedding_model": model, "dimension": dim}
+        meta = {"embedding_model": model, "dimension": dim, "schema": INDEX_SCHEMA}
         tmp = self._meta_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(meta), encoding="utf-8")
         os.replace(tmp, self._meta_path)

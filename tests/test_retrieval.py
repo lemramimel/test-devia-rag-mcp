@@ -166,3 +166,47 @@ def test_index_verrouille_par_un_autre_processus_erreur_claire(index):
 
     with VectorStore(index), pytest.raises(RagError, match="verrouill"):
         Retriever.from_index(index, lambda m: BagEmbedder(m))
+
+
+# --- Durcissement après relecture ----------------------------------------------------
+
+
+class FauxIndex:
+    """Index factice : des enregistrements et des scores denses imposés."""
+
+    def __init__(self, scores):
+        self._payloads = {
+            f"id{i}": {"file": f"d{i}.md", "section": f"S{i}", "text": f"texte numéro {i} colis"}
+            for i in range(3)
+        }
+        self._scores = scores
+
+    def records(self):
+        return self._payloads
+
+    def search(self, vector, limit):
+        return [(f"id{i}", s, self._payloads[f"id{i}"]) for i, s in self._scores]
+
+    def close(self):
+        pass
+
+
+def test_les_negations_gardent_leur_signal_lexical():
+    assert tokenize("sans signature") != tokenize("signature")
+    assert tokenize("pas de frais")[0] == "pas"
+    assert tokenize("plus de 30 kg")[0].startswith("plu")
+
+
+def test_score_dense_non_fini_ecarte_et_negatif_ramene_a_zero():
+    faux = FauxIndex([(0, float("nan")), (1, -0.2), (2, 0.5)])
+    resultat = Retriever(faux, BagEmbedder()).search("question sans lien", top_k=5)
+    denses = {h.id: h.dense for h in resultat.hits if h.dense is not None}
+    assert denses == {"id1": 0.0, "id2": 0.5}, "NaN écarté, cosinus négatif ramené à 0"
+    assert resultat.best_similarity == 0.5
+
+
+def test_sans_resultat_dense_les_extraits_lexicaux_ont_dense_none():
+    resultat = Retriever(FauxIndex([]), BagEmbedder()).search("texte numéro 1", top_k=3)
+    assert resultat.hits, "BM25 seul suffit à retrouver l'extrait"
+    assert all(h.dense is None and h.bm25 for h in resultat.hits)
+    assert resultat.best_similarity == 0.0

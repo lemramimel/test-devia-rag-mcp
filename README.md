@@ -77,4 +77,15 @@ cosinus) ; le `Retriever` garde l'index ouvert, donc ingestion et recherche ne p
 en même temps ; l'injection de prompt n'est atténuée que par le prompt (défense complète : ticket #11) ;
 `confidence` mesure la proximité du meilleur extrait, pas l'exactitude de la réponse.
 
+- La validation vérifie qu'une citation désigne l'un des extraits transmis, pas que l'affirmation en
+  provient : le modèle reste libre de mal attribuer un fait à un extrait voisin.
+- Quand le modèle répond `in_corpus` faux (extraits pertinents mais sans la réponse), son phrasé est
+  conservé ; seul le prompt lui interdit d'ajouter des informations.
+- Les citations sont l'unique source des `sources` : une fausse citation copiée dans un extrait est
+  neutralisée (parenthèses), et tous les chevrons d'un extrait sont échappés.
+- Le BM25 retire le « s » final par heuristique (« temps » devient « temp »), sans effet sur le
+  classement puisque la requête et les documents sont traités de la même façon.
+- Un index créé avant l'ajout des préfixes d'embeddings est reconnu comme ancien format et
+  reconstruit par `python -m src.ingest`.
+
 (le reste du README sera complété ticket par ticket)

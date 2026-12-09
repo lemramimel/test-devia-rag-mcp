@@ -25,12 +25,13 @@ Cite chaque information avec la référence de son extrait, au format [fichier �
 recopiée exactement.
 Si deux extraits se contredisent, signale la contradiction, cite les deux sources et ne \
 tranche pas en silence.
-Si les extraits ne contiennent pas la réponse, mets in_corpus à false et explique-le, sans citation.
+Si les extraits ne contiennent pas la réponse, mets in_corpus à false et dis-le en une \
+phrase, sans citation ; n'ajoute aucune autre information, même si tu la connais.
 Réponds uniquement par un objet JSON, sans autre texte : \
 {"in_corpus": true ou false, "answer": "réponse rédigée avec ses citations"}"""
 
 _CITATION = re.compile(r"\[([^\[\]\n]+? › [^\[\]\n]+?)\]")
-_BALISE = re.compile(r"<(/?extrait)", re.IGNORECASE)
+_FORGEE = re.compile(r"\[([^\[\]\n]* › [^\[\]\n]*)\]")
 _CLOTURE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL | re.IGNORECASE)
 
 
@@ -56,14 +57,22 @@ class RagAnswer(BaseModel):
         return self
 
 
+def _echapper(texte: str) -> str:
+    """Aucun chevron ne survit : un extrait ne peut ni refermer ni rouvrir un délimiteur."""
+    return texte.replace("<", "&lt;").replace(">", "&gt;")
+
+
 def _neutraliser(texte: str) -> str:
-    """Un extrait ne peut ni refermer ni rouvrir le délimiteur."""
-    return _BALISE.sub(r"&lt;\1", texte)
+    """Texte d'extrait : chevrons échappés, et toute fausse citation [x › y] mise entre parenthèses.
+
+    Seule la citation d'en-tête de chaque extrait fait foi.
+    """
+    return _echapper(_FORGEE.sub(r"(\1)", texte))
 
 
 def build_messages(question: str, hits: list[Hit]) -> list[dict[str, str]]:
     extraits = "\n\n".join(
-        f"<extrait>\n{_neutraliser(h.citation)}\n{_neutraliser(h.text)}\n</extrait>" for h in hits
+        f"<extrait>\n{_echapper(h.citation)}\n{_neutraliser(h.text)}\n</extrait>" for h in hits
     )
     utilisateur = f"Extraits :\n\n{extraits}\n\nQuestion : {question}"
     return [{"role": "system", "content": _SYSTEM}, {"role": "user", "content": utilisateur}]
@@ -75,6 +84,8 @@ class _SortieInvalide(Exception):
 
 class RagAnswerer:
     def __init__(self, retriever: Retriever, llm: Any, model: str, threshold: float, top_k: int):
+        if not 0.0 <= threshold <= 1.0:  # refuse aussi NaN
+            raise ValueError("le seuil doit être compris entre 0 et 1")
         self._retriever = retriever
         self._llm = llm
         self._model = model
@@ -85,7 +96,7 @@ class RagAnswerer:
         if not question.strip():
             raise ValueError("la question est vide")
         resultat = self._retriever.search(question, top_k=self._top_k)
-        if not resultat.hits or resultat.best_similarity < self._threshold:
+        if not resultat.hits or not resultat.best_similarity >= self._threshold:
             return RagAnswer(
                 answer=NOT_FOUND_MESSAGE,
                 sources=[],
@@ -102,7 +113,7 @@ class RagAnswerer:
                 erreur = str(exc)
                 messages = [
                     *messages,
-                    {"role": "assistant", "content": brut or ""},
+                    {"role": "assistant", "content": (brut or "")[:4000]},
                     {
                         "role": "user",
                         "content": f"Ta sortie est invalide : {erreur}. Réponds à nouveau par "
@@ -147,7 +158,9 @@ class RagAnswerer:
             raise _SortieInvalide("le champ answer doit être un texte non vide")
         if not in_corpus:
             return False, reponse.strip(), []
-        connues = {h.citation[1:-1]: Source(file=h.file, section=h.section) for h in hits}
+        connues = {
+            _echapper(h.citation)[1:-1]: Source(file=h.file, section=h.section) for h in hits
+        }
         sources: list[Source] = []
         citations = _CITATION.findall(reponse)
         if not citations:

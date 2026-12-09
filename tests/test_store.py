@@ -128,3 +128,18 @@ def test_recherche_par_similarite_renvoie_id_score_et_payload(tmp_path):
 def test_recherche_sur_index_vide(tmp_path):
     with VectorStore(tmp_path / "idx") as store:
         assert store.search([1.0, 0.0, 0.0], limit=3) == []
+
+
+def test_index_d_un_ancien_format_est_considere_absent(tmp_path):
+    import json
+
+    with VectorStore(tmp_path / "idx") as store:
+        store.reset("m/x", dim=3)
+        assert store.model == "m/x"
+    meta = tmp_path / "idx" / "meta.json"
+    donnees = json.loads(meta.read_text())
+    assert donnees["schema"] >= 2
+    del donnees["schema"]
+    meta.write_text(json.dumps(donnees))
+    with VectorStore(tmp_path / "idx") as store:
+        assert store.model is None
