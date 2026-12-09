@@ -1,0 +1,32 @@
+@startuml workflow-ingestion
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam defaultFontName Helvetica
+skinparam defaultFontSize 12
+skinparam ArrowColor #444444
+skinparam ActivityBackgroundColor #F8F9FA
+skinparam ActivityBorderColor #6C757D
+skinparam ActivityDiamondBackgroundColor #FFF3CD
+skinparam ActivityDiamondBorderColor #B8860B
+
+title Workflow RAG (1/2) : ingestion, python -m src.ingest
+
+start
+:Lister les fichiers de corpus/\n(hors README.md et PIEGES.md);
+repeat :Document suivant;
+  :Lire avec le lecteur de son format\n(.md .txt .html .docx .pdf);
+  if (Lisible ?) then (oui)
+    :Convertir en sections « Document › Titre »\n(base des citations);
+    :Découper : 1 000 caractères au plus,\nchevauchement de 150, tableaux gardés entiers;
+  else (non)
+    :Ignoré, raison notée dans le résumé\n(chiffré, scanné, corrompu, format inconnu…);
+  endif
+repeat while (Autre document ?) is (oui)
+->non;
+:Identifiant stable par chunk\n(fichier, section, hash du texte);
+:Comparer à l'index :\nchunks nouveaux, inchangés, obsolètes;
+:Embeddings des chunks nouveaux seulement\n(qwen3-embedding-8b, repli e5-large à la création);
+:Écrire dans Qdrant (upsert)\net supprimer les chunks obsolètes;
+:Résumé : documents, chunks nouveaux / inchangés /\nsupprimés, fichiers ignorés;
+stop
+@enduml

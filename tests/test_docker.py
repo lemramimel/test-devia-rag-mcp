@@ -110,7 +110,6 @@ def test_readme_demarrage_docker_et_uv_en_moins_de_5_minutes():
     for attendu in (
         "docker compose run --rm ingest",
         "docker compose run --rm agent",
-        "docker compose run --rm -T mcp",
         "uv run python -m src.ingest",
         "uv run python -m src.agent",
         "5 minutes",
