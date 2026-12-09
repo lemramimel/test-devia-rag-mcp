@@ -2,10 +2,13 @@
 
 import argparse
 import asyncio
+import logging
 import sys
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any
+
+import openai
 
 from src.agent.loop import Agent, AgentError, ToolTrace
 from src.agent.tools import McpConnectionError, McpToolset, RagTool
@@ -15,6 +18,8 @@ from src.rag.answer import RagAnswerer
 from src.rag.embeddings import OpenRouterEmbedder, make_openrouter_client
 from src.rag.errors import RagError
 from src.rag.retrieval import Retriever
+
+log = logging.getLogger("agent")
 
 QUITTER = {"quit", "quitter", "exit"}
 
@@ -54,7 +59,7 @@ async def _session(
         print("Assistant TransAlpes : posez votre question (« quitter » pour sortir).")
         while True:
             try:
-                saisie = (await asyncio.to_thread(input_fn, "> ")).strip()
+                saisie = input_fn("> ").strip()  # mono-utilisateur : Ctrl-C reste immédiat
             except (EOFError, KeyboardInterrupt):
                 print()
                 return
@@ -67,6 +72,11 @@ async def _session(
                     resultat = await agent.run(saisie, history=historique)
             except (AgentError, RagError) as exc:
                 print(f"erreur : {exc}", file=sys.stderr)
+                continue
+            except Exception as exc:
+                # Une panne imprévue ne doit pas fermer la session ; le détail reste dans les logs.
+                log.exception("erreur inattendue pendant le traitement d'une question")
+                print(f"erreur inattendue ({type(exc).__name__}) : réessayez.", file=sys.stderr)
                 continue
             historique = resultat.messages
             print(resultat.answer)
@@ -90,7 +100,7 @@ def main(
     fabrique = agent_factory or build_agent
     try:
         asyncio.run(_session(fabrique(settings, _afficher_trace), input_fn))
-    except (RagError, McpConnectionError) as exc:
+    except (RagError, McpConnectionError, OSError, openai.OpenAIError) as exc:
         print(f"erreur : {exc}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:

@@ -178,10 +178,22 @@ La trace s'affiche (`→ outil {args} · 12 ms · ok`) et est loguée en JSON (l
 - **Choix stdio** : le serveur vit le temps de la session (transport standard du SDK) ; pas de
   mode HTTP.
 
+- **Robustesse** : un outil qui ne répond pas sous 30 s (`tool_timeout_s`) ou qui échoue renvoie un
+  message clair au modèle, qui répond alors honnêtement ; un même appel (outil et arguments
+  identiques) n'est exécuté que deux fois par question ; le modèle a 60 s pour répondre
+  (`llm_timeout_s`) ; une réponse ou des appels d'outils mal formés deviennent une `AgentError`.
+  La CLI rattrape toute erreur d'une question sans fermer la session (détail dans les logs) et
+  rend un code 1 avec un message si le démarrage échoue (index, serveur MCP, API). Question
+  ambiguë ou hors sujet : demande de précision et refus poli, obtenus par la consigne système.
+
 Limites : la réponse finale n'est contrainte que par la consigne système (pas de contrôle des
 citations ni obligation d'appeler le RAG) ; le message d'une `ValueError` d'outil est transmis au
 modèle ; les arguments d'outils sont loggés en clair ; le routage dépend du modèle et n'est
-vérifié par les tests qu'avec un LLM scripté.
+vérifié par les tests qu'avec un LLM scripté. Les délais n'interrompent pas les threads sous-jacents
+(appel au modèle, recherche documentaire) : l'agent rend la main mais la CLI peut attendre leur fin à
+la fermeture, et les relances du client OpenAI (3) ne sont pas bornées par le délai d'un tour.
+Atteindre la limite de 8 étapes arrête le tour sans réponse partielle. La détection d'ambiguïté et du
+hors sujet dépend du modèle : seuls le texte de la consigne et le passage des réponses sans outil sont testés.
 
 ## Évaluation et calibrage
 
