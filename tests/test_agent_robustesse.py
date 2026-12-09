@@ -188,16 +188,22 @@ def test_cli_exception_inattendue_n_arrete_pas_la_session(capsys, tmp_path):
     agent = FakeAgent(RuntimeError("boum /etc/passwd"), "Réponse 2")
     entrees = iter(["Q1", "Q2"])
 
+    def lire(_prompt=""):
+        try:
+            return next(entrees)
+        except StopIteration:
+            raise EOFError from None
+
     @asynccontextmanager
     async def fabrique(settings, on_trace):
         yield agent
 
     env = tmp_path / ".env"
     env.write_text("OPENROUTER_API_KEY=cle-de-test\n")
-    code = cli.main(
-        [], agent_factory=fabrique, input_fn=lambda _p="": next(entrees), env_file=str(env)
-    )
+    code = cli.main([], agent_factory=fabrique, input_fn=lire, env_file=str(env))
     sortie = capsys.readouterr()
     assert code == 0
     assert "Réponse 2" in sortie.out
-    assert "inattendue" in sortie.err and "passwd" not in sortie.err
+    # Le détail va dans les logs (JSON) ; le message affiché à l'utilisateur n'en porte aucun.
+    message = sortie.err.strip().splitlines()[-1]
+    assert "inattendue" in message and "passwd" not in message
