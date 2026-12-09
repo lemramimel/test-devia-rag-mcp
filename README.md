@@ -158,3 +158,27 @@ calcul et de la base de commandes.
 
 Limites : dépendance à un service tiers sans garantie de disponibilité ; pas de cache ; le nettoyage
 réduit la surface d'injection sans la supprimer (défense complète : ticket #11).
+
+## Agent : routage RAG et MCP
+
+```bash
+uv run python -m src.ingest      # une fois : index du corpus
+uv run python -m src.agent       # CLI interactive (« quitter » pour sortir)
+```
+
+Le modèle (OpenRouter, appels d'outils) choisit seul entre `rechercher_corpus` (le RAG, avec son
+seuil et ses citations vérifiées) et les outils MCP, et peut enchaîner les deux : règle dans le
+corpus, puis calcul. L'agent lance `python -m mcp_server` en sous-processus stdio, sans lui
+transmettre la clé OpenRouter. Chaque appel d'outil est tracé : nom, arguments, durée, résultat.
+La trace s'affiche (`→ outil {args} · 12 ms · ok`) et est loguée en JSON (logger `agent`).
+
+- **Garde-fous** : résultats d'outils encadrés par `<resultat_outil>`, chevrons échappés, tronqués
+  à 8 000 caractères ; au plus 8 étapes d'outils par question ; une panne d'outil est renvoyée au
+  modèle sans trace interne. L'historique ne garde que le texte des échanges.
+- **Choix stdio** : le serveur vit le temps de la session (transport standard du SDK) ; pas de
+  mode HTTP.
+
+Limites : la réponse finale n'est contrainte que par la consigne système (pas de contrôle des
+citations ni obligation d'appeler le RAG) ; le message d'une `ValueError` d'outil est transmis au
+modèle ; les arguments d'outils sont loggés en clair ; le routage dépend du modèle et n'est
+vérifié par les tests qu'avec un LLM scripté.
