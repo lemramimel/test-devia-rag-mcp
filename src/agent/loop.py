@@ -42,6 +42,7 @@ class ToolTrace:
     duration_s: float
     ok: bool
     error: str | None = None
+    result: str | None = None  # résultat brut, pour l'évaluation ; absent des logs
 
     def format(self) -> str:
         args = json.dumps(self.arguments, ensure_ascii=False, default=str)
@@ -175,7 +176,7 @@ class Agent:
             log.exception("outil %s : erreur interne", nom)
             erreur = "erreur interne, réessayer plus tard"
         duree = time.perf_counter() - debut
-        tr = ToolTrace(nom, arguments, duree, erreur is None, erreur)
+        tr = ToolTrace(nom, arguments, duree, erreur is None, erreur, resultat or None)
         log.info(
             "outil appelé",
             extra={

@@ -72,7 +72,7 @@ sortie invalide est redemandée une fois, puis `RagError`.
 - **Préfixes d'embeddings** : `passage:` / `query:` pour e5, instruction de requête pour qwen3,
   appliqués par l'embedder ; le modèle de l'index sert aussi à vectoriser la question.
 
-Limites : 0,35 est une valeur initiale, à calibrer avec le script d'évaluation (e5 compresse les
+Limites : 0,35 est une valeur initiale, à calibrer avec `python -m src.evaluation` (e5 compresse les
 cosinus) ; le `Retriever` garde l'index ouvert, donc ingestion et recherche ne peuvent pas tourner
 en même temps ; l'injection de prompt n'est atténuée que par le prompt (défense complète : ticket #11) ;
 `confidence` mesure la proximité du meilleur extrait, pas l'exactitude de la réponse.
@@ -182,3 +182,29 @@ Limites : la réponse finale n'est contrainte que par la consigne système (pas 
 citations ni obligation d'appeler le RAG) ; le message d'une `ValueError` d'outil est transmis au
 modèle ; les arguments d'outils sont loggés en clair ; le routage dépend du modèle et n'est
 vérifié par les tests qu'avec un LLM scripté.
+
+## Évaluation et calibrage
+
+```bash
+uv run python -m src.evaluation                 # agent + recherche + seuil, rapport dans eval/rapport.md
+uv run python -m src.evaluation --skip-agent    # sans appeler le LLM ni le serveur MCP
+```
+
+Une commande construit un index par modèle d'embeddings (`EMBEDDING_MODEL` et
+`EMBEDDING_FALLBACK_MODEL`, dans un dossier temporaire), puis produit un rapport Markdown :
+
+- **Agent** : 10 questions (4 RAG dont la contradiction et l'injection du corpus, 3 MCP sur les
+  domaines calcul, commandes et web, 2 hybrides, 1 hors corpus). Pour chacune : bon outil, bonne
+  source, refus correct, d'après la trace des outils. Le texte final n'est pas noté (un contrôle
+  de mots serait trompeur : « pas gratuites » contient « gratuit »), ni les arguments des outils.
+- **Recherche** : rappel@k et MRR, dense seul contre hybride, pour chaque modèle d'embeddings, sur
+  les questions à source connue (rang calculé sur les extraits, pas sur les fichiers distincts).
+- **Seuil** : similarité du meilleur extrait des questions du corpus contre celles hors corpus,
+  balayage de 0,00 à 0,80, seuil d'équilibre maximal recommandé (milieu du plateau). Le rapport
+  affiche aussi le seuil configuré, sans le modifier.
+
+Limites : les mesures chiffrées exigent une clé OpenRouter et ne sont pas commitées : le rapport
+se génère à la demande, et `RETRIEVAL_THRESHOLD` n'a pas encore été recalibré dessus. Une seule
+exécution LLM par question (score variable) ; la question sur les jours fériés appelle un service
+web. 13 questions du corpus pour 7 hors corpus, dont plusieurs hors sujet évident : le seuil
+recommandé est optimiste.
