@@ -487,12 +487,14 @@ def test_le_focus_suit_le_repli_et_l_ouverture_de_la_barre():
     js = (STATIC / "app.js").read_text(encoding="utf-8")
     repli = _balise(js, r"basculeBarre\.addEventListener\(\"click\".*?\n  \}\);")
     assert "appliquerBarre(false)" in repli and "ouvrirBarre.focus()" in repli
+    # Le bouton est masqué tant que la barre est ouverte : il faut l'afficher avant de le focaliser.
+    assert repli.index("appliquerBarre(false)") < repli.index("ouvrirBarre.focus()")
     ouverture = _balise(js, r"ouvrirBarre\.addEventListener\(\"click\".*?\n  \}\);")
     assert "appliquerBarre(true)" in ouverture and "basculeBarre.focus()" in ouverture
     fond = _balise(js, r"fondBarre\.addEventListener\(\"click\".*?\n  \}\);")
-    assert "ouvrirBarre.focus()" in fond
+    assert fond.index("appliquerBarre(false)") < fond.index("ouvrirBarre.focus()")
     echap = _balise(js, r"evt\.key === \"Escape\" && !grandEcran.*?\n    \}")
-    assert "appliquerBarre(false)" in echap and "ouvrirBarre.focus()" in echap
+    assert echap.index("appliquerBarre(false)") < echap.index("ouvrirBarre.focus()")
 
 
 def test_la_colonne_des_reponses_est_plus_large_que_3xl():
