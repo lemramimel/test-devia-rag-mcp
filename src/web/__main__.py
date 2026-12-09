@@ -23,6 +23,12 @@ def main(
         "--host", default="127.0.0.1", help="interface d'écoute (défaut : boucle locale)"
     )
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument(
+        "--allowed-host",
+        action="append",
+        default=[],
+        help="nom d'hôte supplémentaire accepté dans l'en-tête Host (répétable)",
+    )
     args = parser.parse_args(argv)
     try:
         settings = load_settings(env_file=env_file)
@@ -30,7 +36,14 @@ def main(
         print(f"erreur : {exc}", file=sys.stderr)
         return 2
     configure_logging(settings.log_level)
-    serve(create_app(settings, agent_factory), host=args.host, port=args.port, log_config=None)
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        print(
+            f"attention : écoute sur {args.host}, sans authentification ; "
+            "ne pas exposer cette page sur un réseau non fiable.",
+            file=sys.stderr,
+        )
+    app = create_app(settings, agent_factory, extra_hosts=args.allowed_host)
+    serve(app, host=args.host, port=args.port, log_config=None)
     return 0
 
 

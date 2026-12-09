@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/app.js"></script>
 </head>
-<body class="h-full bg-background text-foreground antialiased">
+<body class="bg-background text-foreground antialiased">
   <div class="mx-auto flex h-[100dvh] max-w-3xl flex-col">
     <header class="flex items-center justify-between border-b px-4 py-3">
       <div class="flex items-center gap-2">
@@ -21,7 +21,7 @@
       </button>
     </header>
 
-    <main id="messages" class="flex-1 space-y-4 overflow-y-auto px-4 py-6" role="log" aria-live="polite" aria-label="Conversation">
+    <main class="flex min-h-0 flex-1 flex-col"><div id="messages" class="flex-1 space-y-4 overflow-y-auto px-4 py-6" role="log" aria-live="polite" aria-label="Conversation">
       <section id="accueil" class="space-y-3 text-center">
         <p class="text-lg font-semibold">Posez votre question</p>
         <p class="text-sm text-muted-foreground">Règles et délais du corpus, tarifs, commandes en retard, jours fériés.</p>
@@ -31,7 +31,7 @@
           <button type="button" class="btn btn-outline suggestion">Quelles commandes sont en retard ?</button>
         </div>
       </section>
-    </main>
+    </div></main>
 
     <form id="formulaire" class="border-t p-3" autocomplete="off">
       <div class="flex items-end gap-2">

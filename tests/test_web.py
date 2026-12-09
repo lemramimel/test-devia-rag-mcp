@@ -362,3 +362,236 @@ def test_compose_publie_le_service_web_sur_la_boucle_locale_uniquement():
     web = _services(_lire("docker-compose.yml"))["web"]
     assert "src.web" in web and "127.0.0.1:8000:8000" in web
     assert "profiles" in web
+
+
+# --- Durcissement après relecture ----------------------------------------------------------
+
+
+def _poster_brut(client, contenu, type_contenu="application/json", **en_tetes):
+    return client.post(
+        "/api/chat", content=contenu, headers={"content-type": type_contenu, **en_tetes}
+    )
+
+
+VALIDE = json.dumps({"question": "ok", "session_id": SID})
+
+
+def test_content_type_json_obligatoire_contre_les_requetes_croisees(client, agent):
+    r = _poster_brut(client, VALIDE, "text/plain")
+    assert r.status_code == 415
+    assert agent.appels == []
+
+
+def test_hote_inconnu_refuse_contre_le_dns_rebinding(client, agent):
+    r = _poster_brut(client, VALIDE, **{"host": "evil.example"})
+    assert r.status_code == 400
+    assert agent.appels == []
+
+
+def test_origine_etrangere_refusee_origine_locale_acceptee(client, agent):
+    r = _poster_brut(client, VALIDE, **{"origin": "https://evil.example"})
+    assert r.status_code == 403 and agent.appels == []
+    ok = _poster_brut(client, VALIDE, **{"origin": "http://testserver"})
+    assert ok.status_code == 200
+
+
+def test_corps_trop_volumineux_refuse_avant_lecture_complete(client, agent):
+    r = _poster_brut(client, json.dumps({"question": "x" * 1_000_000, "session_id": SID}))
+    assert r.status_code == 413 and agent.appels == []
+
+
+def test_les_reponses_de_l_api_ne_sont_pas_mises_en_cache(client):
+    r = poster(client)
+    assert r.headers["cache-control"] == "no-store"
+    assert r.headers["cross-origin-resource-policy"] == "same-origin"
+
+
+def test_erreur_du_fournisseur_sans_detail_brut(client, agent):
+    import openai
+
+    try:
+        try:
+            raise openai.OpenAIError("402 credits, request-id req_SECRET, https://openrouter.ai/x")
+        except openai.OpenAIError as cause:
+            raise AgentError("t/m : " + str(cause)) from cause
+    except AgentError as exc:
+        agent.reponses = [exc]
+    r = poster(client)
+    assert r.status_code == 502
+    assert "req_SECRET" not in r.text and "openrouter.ai" not in r.text and r.json()["error"]
+
+
+def test_historique_borne_a_la_fin_de_la_conversation(client, agent):
+    from src.web.app import MAX_MESSAGES_PAR_SESSION
+
+    for i in range(MAX_MESSAGES_PAR_SESSION):
+        poster(client, f"q{i}")
+    transmis = agent.appels[-1][1]
+    assert len(transmis) <= MAX_MESSAGES_PAR_SESSION
+    assert transmis[-1]["content"] == f"réponse {MAX_MESSAGES_PAR_SESSION - 1}"
+
+
+def test_une_session_active_n_est_pas_evincee_avant_une_plus_ancienne(client, agent):
+    def sid(i):
+        return f"{i:08d}-0000-4000-8000-000000000000"
+
+    poster(client, "garder", session=sid(0))
+    for i in range(1, MAX_SESSIONS):
+        poster(client, "q", session=sid(i))
+    poster(client, "actif", session=sid(0))  # sid(0) redevient la plus récente
+    poster(client, "q", session=sid(MAX_SESSIONS))  # évince la plus ancienne : sid(1)
+    poster(client, "suite", session=sid(0))
+    assert [m["content"] for m in agent.appels[-1][1]][0] == "garder"
+
+
+def test_sources_ignorees_si_le_rag_dit_hors_corpus(client, agent):
+    faux = json.dumps({"in_corpus": False, "sources": [{"file": "a.md", "section": "S"}]})
+    agent.reponses = [
+        AgentResult(answer="x", trace=[ToolTrace("rechercher_corpus", {}, 0.1, True, result=faux)])
+    ]
+    assert poster(client).json()["sources"] == []
+
+
+def test_les_polices_et_scripts_ont_le_bon_type_mime(client):
+    assert (
+        client.get("/static/fonts/InterVariable.woff2")
+        .headers["content-type"]
+        .startswith("font/woff2")
+    )
+    assert "javascript" in client.get("/static/app.js").headers["content-type"]
+    assert client.get("/static/style.css").headers["content-type"].startswith("text/css")
+
+
+def test_le_journal_de_discussion_ne_remplace_pas_le_repere_principal():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert re.search(r"<main\b(?![^>]*role=)", html)
+    assert re.search(r'<div id="messages"[^>]*role="log"', html)
+
+
+def test_les_animations_respectent_prefers_reduced_motion():
+    assert "prefers-reduced-motion" in (STATIC / "style.css").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "interdit", ["createContextualFragment", "DOMParser", "srcdoc", 'setAttribute("on']
+)
+def test_le_script_evite_d_autres_voies_d_injection(interdit):
+    assert interdit not in (STATIC / "app.js").read_text(encoding="utf-8")
+
+
+# Classes sans règle CSS : points d'accroche du script, ou composants définis par une autre classe.
+_ACCROCHES = {
+    "message", "bulle", "texte", "sources", "trace", "trace-resume", "trace-titre", "trace-liste",
+    "chevron", "icon-sun", "icon-moon", "suggestion", "sr-only",
+}  # fmt: skip
+
+
+def _echapper_css(classe: str) -> str:
+    return re.sub(r"([^A-Za-z0-9_-])", r"\\\1", classe)
+
+
+def test_chaque_classe_utilisee_a_une_regle_dans_le_css_compile():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    utilisees: set[str] = set()
+    for valeur in re.findall(r'class="([^"]*)"', html):
+        utilisees.update(valeur.split())
+    for valeur in re.findall(r"(?:className\s*=|classList\.add\()\s*([^;)]*)", js):
+        for chaine in re.findall(r'"([^"]*)"', valeur):
+            utilisees.update(chaine.split())
+    manquantes = sorted(c for c in utilisees - _ACCROCHES if "." + _echapper_css(c) not in css)
+    assert manquantes == [], f"recompiler le CSS (voir README) : {manquantes}"
+
+
+# --- Montage avec le vrai agent ------------------------------------------------------------
+
+
+def test_sans_fabrique_l_application_monte_build_agent(monkeypatch, agent):
+    import src.agent.__main__ as cli
+
+    appels = []
+
+    @asynccontextmanager
+    async def faux_build(settings, on_trace):
+        appels.append(settings)
+        yield agent
+
+    monkeypatch.setattr(cli, "build_agent", faux_build)
+    with TestClient(create_app(_settings(monkeypatch))) as c:
+        assert poster(c).status_code == 200
+    assert len(appels) == 1
+
+
+def test_le_vrai_agent_repond_via_l_api(monkeypatch):
+    from src.agent.loop import Agent
+    from tests.test_agent import StubTools, ToolLLM
+
+    llm = ToolLLM([("outil_test", {})], "Voici la réponse.", "La suite.")
+
+    @asynccontextmanager
+    async def fabrique(settings, on_trace):
+        yield Agent(llm=llm, model="t/m", toolsets=[StubTools()])
+
+    with TestClient(create_app(_settings(monkeypatch), fabrique)) as c:
+        corps = poster(c, "Bonjour").json()
+        suite = poster(c, "Et ensuite ?").json()
+    assert corps["answer"] == "Voici la réponse."
+    assert [t["name"] for t in corps["trace"]] == ["outil_test"]
+    assert suite["answer"] == "La suite."
+    # Le second tour rejoue la conversation gardée côté serveur (texte des échanges seulement).
+    rejoues = [m["content"] for m in llm.calls[-1]["messages"] if m["role"] != "system"]
+    assert rejoues == ["Bonjour", "Voici la réponse.", "Et ensuite ?"]
+
+
+# --- Concurrence --------------------------------------------------------------------------
+
+
+def test_les_questions_sont_traitees_une_a_la_fois_et_la_file_est_bornee(monkeypatch):
+    import asyncio
+
+    import httpx
+
+    from src.web.app import MAX_ATTENTE
+
+    actifs, maxi = [0], [0]
+
+    class Lent:
+        async def run(self, question, history=None):
+            actifs[0] += 1
+            maxi[0] = max(maxi[0], actifs[0])
+            await asyncio.sleep(0.05)
+            actifs[0] -= 1
+            return AgentResult(answer="ok")
+
+    @asynccontextmanager
+    async def fabrique(settings, on_trace):
+        yield Lent()
+
+    app = create_app(_settings(monkeypatch), fabrique)
+
+    async def scenario():
+        async with fabrique(None, None) as lent:
+            app.state.agent = lent
+            transport = httpx.ASGITransport(app=app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as c:
+                requetes = [
+                    c.post("/api/chat", json={"question": "q", "session_id": f"sess-{i:04d}-xxxx"})
+                    for i in range(MAX_ATTENTE + 3)
+                ]
+                return await asyncio.gather(*requetes)
+
+    reponses = asyncio.run(scenario())
+    codes = sorted(r.status_code for r in reponses)
+    assert maxi[0] == 1
+    assert codes.count(200) == MAX_ATTENTE and codes.count(429) == 3
+
+
+def test_avertissement_si_l_hote_n_est_pas_local(monkeypatch, capsys):
+    from src.web.__main__ import main
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    main(["--host", "0.0.0.0"], env_file=None, serve=lambda *a, **k: None)
+    assert "sans authentification" in capsys.readouterr().err
+    main([], env_file=None, serve=lambda *a, **k: None)
+    assert capsys.readouterr().err == ""

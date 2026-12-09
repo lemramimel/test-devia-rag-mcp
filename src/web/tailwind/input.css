@@ -68,6 +68,11 @@
   .dark .icon-moon {
     display: none;
   }
+  @media (prefers-reduced-motion: reduce) {
+    .animate-spin {
+      animation: none;
+    }
+  }
   summary {
     list-style: none;
   }

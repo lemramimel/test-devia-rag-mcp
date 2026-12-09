@@ -151,10 +151,21 @@ document.addEventListener("DOMContentLoaded", () => {
     champ.style.height = Math.min(champ.scrollHeight, 160) + "px";
   }
 
+  // Après un échec, la question revient dans le champ pour ne pas être retapée.
+  function restaurer(question) {
+    if (!champ.value) {
+      champ.value = question;
+      ajusterHauteur();
+    }
+  }
+
   async function envoyer(question) {
     if (enCours) return;
     enCours = true;
     bouton.disabled = true;
+    champ.value = "";
+    ajusterHauteur();
+    for (const b of document.querySelectorAll(".suggestion")) b.disabled = true;
     accueil.remove();
     ajouterUtilisateur(question);
     const attente = cloner("tpl-attente");
@@ -175,11 +186,13 @@ document.addEventListener("DOMContentLoaded", () => {
       attente.remove();
       if (!reponse.ok || !donnees) {
         ajouterErreur((donnees && donnees.error) || "Erreur " + reponse.status + " : réessayez.");
+        restaurer(question);
       } else {
         ajouterReponse(donnees);
       }
     } catch (e) {
       attente.remove();
+      restaurer(question);
       ajouterErreur("Serveur injoignable : vérifiez qu'il est lancé, puis réessayez.");
     } finally {
       enCours = false;
@@ -191,9 +204,7 @@ document.addEventListener("DOMContentLoaded", () => {
   formulaire.addEventListener("submit", (evt) => {
     evt.preventDefault();
     const question = champ.value.trim();
-    if (!question) return;
-    champ.value = "";
-    ajusterHauteur();
+    if (!question || enCours) return;
     envoyer(question);
   });
 
