@@ -116,3 +116,71 @@ def test_reponse_agent_tronquee_donne_une_erreur_claire():
     llm = LLM("Le supplément est de", finish_reason="length")
     with pytest.raises(AgentError, match="tronquée"):
         asyncio.run(_agent(llm).run("Salut"))
+
+
+# --- Câblage de la CLI ---------------------------------------------------------------
+
+
+def test_build_agent_transmet_max_tokens_au_rag_et_a_l_agent(monkeypatch):
+    from contextlib import asynccontextmanager, contextmanager
+
+    import src.agent.__main__ as cli
+
+    vus: dict = {}
+
+    class RagEspion:
+        def __init__(self, *args, **kwargs):
+            vus["rag"] = (args, kwargs)
+
+    class AgentEspion:
+        def __init__(self, *args, **kwargs):
+            vus["agent"] = kwargs
+
+    @contextmanager
+    def faux_index(*args, **kwargs):
+        yield object()
+
+    @asynccontextmanager
+    async def faux_mcp():
+        yield StubTools()
+
+    monkeypatch.setattr(cli, "make_openrouter_client", lambda cle: object())
+    monkeypatch.setattr(cli.Retriever, "from_index", faux_index)
+    monkeypatch.setattr(cli.McpToolset, "stdio", faux_mcp)
+    monkeypatch.setattr(cli, "RagAnswerer", RagEspion)
+    monkeypatch.setattr(cli, "Agent", AgentEspion)
+    monkeypatch.setattr(cli, "RagTool", lambda answerer: StubTools())
+    monkeypatch.setenv("MAX_TOKENS", "300")
+
+    async def scenario():
+        async with cli.build_agent(load_settings(env_file=None), lambda t: None):
+            pass
+
+    asyncio.run(scenario())
+    args, kwargs = vus["rag"]
+    assert 300 in args or kwargs.get("max_tokens") == 300
+    assert vus["agent"]["max_tokens"] == 300
+
+
+def test_troncature_apres_un_appel_d_outil_et_max_tokens_aux_tours_suivants():
+    class LLMDeuxTours(LLM):
+        def create(self, **kwargs):
+            self.calls.append(kwargs)
+            if len(self.calls) == 1:
+                appel = SimpleNamespace(
+                    id="c0",
+                    type="function",
+                    function=SimpleNamespace(name="outil_test", arguments="{}"),
+                )
+                message = SimpleNamespace(content=None, tool_calls=[appel])
+                finish = "tool_calls"
+            else:
+                message = SimpleNamespace(content="Le résultat est", tool_calls=None)
+                finish = "length"
+            choix = SimpleNamespace(message=message, finish_reason=finish)
+            return SimpleNamespace(choices=[choix])
+
+    llm = LLMDeuxTours(None)
+    with pytest.raises(AgentError, match="tronquée"):
+        asyncio.run(_agent(llm, max_tokens=300).run("Salut"))
+    assert [c["max_tokens"] for c in llm.calls] == [300, 300]
