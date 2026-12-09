@@ -140,3 +140,60 @@ def test_generation_identique_octet_pour_octet_sur_le_contenu(tmp_path):
             conn.close()
 
     assert dump(tmp_path / "a.db") == dump(tmp_path / "b.db")
+
+
+# --- seconde passe de relecture -------------------------------------------------
+
+
+@pytest.fixture
+def db2(tmp_path: Path) -> Path:
+    chemin = tmp_path / "c2.db"
+    conn = sqlite3.connect(chemin)
+    orders.create_schema(conn)
+    conn.execute("INSERT INTO carriers (id, name) VALUES (1, 'AlpTrans')")
+    conn.executemany(
+        "INSERT INTO orders (tracking_number, customer, carrier_id, zone, status, promised_date)"
+        " VALUES (?, ?, 1, 1, 'En transit', '2026-12-01')",
+        [("TA0000000001", "Remise 100% bio"), ("TA0000000002", "Remise 100 bio"),
+         ("TA0000000003", "A_B Frères"), ("TA0000000004", "AxB Services")],
+    )
+    conn.commit()
+    conn.close()
+    return chemin
+
+
+@pytest.fixture
+def store2(db2):
+    with orders.OrderStore(db2) as s:
+        yield s
+
+
+def numeros(r):
+    return [o.tracking_number for o in r.orders]
+
+
+def test_pourcent_et_souligne_litteraux_avec_liste(store2):
+    assert numeros(store2.search_by_customer("100%")) == ["TA0000000001"]
+    assert numeros(store2.search_by_customer("a_b")) == ["TA0000000003"]
+    assert numeros(store2.search_by_customer("freres")) == ["TA0000000003"]
+
+
+@pytest.mark.parametrize("requete", ["％％", "＿＿", "＼＼", "x％", "％y"])
+def test_jokers_pleine_largeur_restent_litteraux(store2, requete):
+    assert store2.search_by_customer(requete).count == 0
+
+
+@pytest.mark.parametrize("requete", ["́́", "é", "​​", "­­"])
+def test_motif_trop_court_apres_repli_refuse(store2, requete):
+    with pytest.raises(ToolInputError, match="query"):
+        store2.search_by_customer(requete)
+
+
+def test_borne_haute_de_la_requete(store2):
+    store2.search_by_customer("a" * 100)
+    with pytest.raises(ToolInputError, match="query"):
+        store2.search_by_customer("a" * 101)
+
+
+def test_antislash_seul_reste_cherchable(store):
+    assert store.search_by_customer("\\").count == 1

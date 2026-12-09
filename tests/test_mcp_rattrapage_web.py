@@ -170,3 +170,25 @@ def test_delai_interne_plus_court_que_le_delai_de_l_outil():
     with pytest.raises(ToolError, match="ne pas deviner"):
         asyncio.run(s.call_tool("jours_feries", {"country_code": "FR", "year": 2026}))
     assert time.monotonic() - debut < 1.0
+
+
+# --- seconde passe de relecture -------------------------------------------------
+
+
+def test_content_length_gigantesque_refuse_proprement():
+    t = httpx.MockTransport(lambda r: httpx.Response(
+        200, headers={"content-length": "9" * 5000}, content=json.dumps(OK).encode()))
+    with pytest.raises(ExternalServiceError):
+        run("FR", 2026, transport=t)
+
+
+def test_taille_annoncee_chiffres_non_ascii_ignores():
+    assert web._taille_annoncee("١٢") is None
+    assert web._taille_annoncee("9" * 5000) > web.TAILLE_MAX_OCTETS
+
+
+def test_portee_non_confirmee_par_defaut():
+    import datetime
+
+    h = web.Holiday(date=datetime.date(2026, 1, 1), name="x", local_name="x")
+    assert h.nationwide is False

@@ -88,3 +88,12 @@ def test_volumetrique_pile_a_50_kg_accepte():
     q = pricing.shipping_cost(zone=1, weight_kg=5, length_cm=50, width_cm=50, height_cm=100)
     assert q.billed_weight_kg == Decimal("50")
     assert q.base_price_eur == Decimal("24.90")
+
+
+def test_refus_au_dela_de_200_cm_sans_calcul_volumetrique(monkeypatch):
+    appels = []
+    vrai = pricing.math.ceil
+    monkeypatch.setattr(pricing.math, "ceil", lambda x: (appels.append(x), vrai(x))[1])
+    with pytest.raises(pricing.ToolInputError, match="200 cm"):
+        pricing.shipping_cost(zone=1, weight_kg=8, length_cm=201, width_cm=5, height_cm=5)
+    assert appels == []
