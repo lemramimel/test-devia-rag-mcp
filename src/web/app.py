@@ -26,6 +26,7 @@ from src.agent.tools import RagTool
 from src.config import Settings
 from src.logging_setup import request_context
 from src.rag.errors import RagError
+from src.web.markdown import parse as parse_markdown
 
 log = logging.getLogger("web")
 
@@ -215,6 +216,7 @@ def create_app(
         return JSONResponse(
             {
                 "answer": resultat.answer,
+                "blocks": await asyncio.to_thread(parse_markdown, resultat.answer),
                 "sources": _sources(resultat.trace),
                 "trace": _trace_publique(resultat.trace),
             }

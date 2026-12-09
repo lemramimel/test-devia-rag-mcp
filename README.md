@@ -346,6 +346,12 @@ sources sous chaque réponse, et trace de routage repliable (outil, arguments, d
 appelle `POST /api/chat` ; l'API réutilise l'agent de la CLI (`build_agent`) sans dupliquer son
 routage, et lit les sources dans les résultats réussis de `rechercher_corpus` (déjà validées par le RAG).
 
+- **Markdown** : les réponses sont rendues en Markdown minimal (gras, italique, code, liens, titres,
+  listes). Le serveur (`src/web/markdown.py`) les analyse et n'envoie que des blocs ; la page les
+  transforme en éléments DOM, sans HTML. Liens limités à `http`, `https` et `mailto` (un autre lien,
+  par exemple relatif, n'affiche que son libellé) ; tableaux et HTML restent du texte littéral ;
+  sous-puces aplaties, listes numérotées reprises depuis leur premier numéro ; au-delà de 50 000
+  caractères ou 500 blocs, l'affichage est tronqué et le signale (la réponse reste complète côté API).
 - **Apparence** : variables et composants (bouton, badge, zone de texte) au style shadcn/ui, base
   zinc, reprises du projet usi (apparence seulement, pas son code React). Tailwind 3.4.17 est compilé par
   son exécutable autonome (SHA-256 publié sur sa page de version :
