@@ -442,3 +442,58 @@ def test_le_script_ne_ecrase_pas_la_conversation_si_la_liste_est_indisponible():
     assert "finally" in js[js.index("async function demarrer") :]
     assert "reinitialiser" in js and "navigation = false;\n      nouvelle()" not in js
     assert "AbortSignal.timeout" in js
+
+
+# --- Ticket #45 : titre dans la barre latérale, colonne plus large, réponses sans bordure ----
+
+
+def _balise(html: str, motif: str) -> str:
+    return re.search(motif, html, re.DOTALL).group(0)
+
+
+def test_le_titre_est_dans_la_barre_laterale_et_non_dans_l_entete():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    aside = _balise(html, r"<aside\b.*?</aside>")
+    assert re.search(r"<h1\b[^>]*>\s*Assistant TransAlpes\s*</h1>", aside)
+    entete = _balise(html, r"<header\b.*?</header>")
+    assert "<h1" not in entete and "Assistant TransAlpes" not in entete
+    assert html.count("<h1") == 1
+
+
+def test_le_bouton_de_repli_est_a_droite_du_titre_dans_la_barre():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    aside = _balise(html, r"<aside\b.*?</aside>")
+    assert aside.index("<h1") < aside.index('id="bascule-barre"')
+    assert aside.index('id="bascule-barre"') < aside.index('id="nouvelle"')
+    bouton = _balise(aside, r"<button\b[^>]*id=\"bascule-barre\"[^>]*>")
+    assert 'aria-controls="barre"' in bouton and "aria-expanded" in bouton
+    assert "aria-label" in bouton
+
+
+def test_un_bouton_d_ouverture_reste_dans_l_entete_quand_la_barre_est_repliee():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    entete = _balise(html, r"<header\b.*?</header>")
+    bouton = _balise(entete, r"<button\b[^>]*id=\"ouvrir-barre\"[^>]*>")
+    assert 'aria-controls="barre"' in bouton and "aria-expanded" in bouton
+    assert "aria-label" in bouton
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "ouvrir-barre" in js
+
+
+def test_la_colonne_des_reponses_est_plus_large_que_3xl():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert "max-w-3xl" not in html
+    messages = _balise(html, r'<div id="messages"[^>]*>')
+    formulaire = _balise(html, r"<form\b.*?</form>")
+    for zone in (messages, formulaire):
+        assert "max-w-4xl" in zone and "w-full" in zone  # reste fluide sur mobile
+
+
+def test_les_reponses_n_ont_pas_de_bordure():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    for modele in ("tpl-message", "tpl-attente", "tpl-erreur"):
+        article = _balise(html, rf'<template id="{modele}">.*?</template>')
+        bulle = _balise(article, r'<div class="bulle[^"]*"')
+        assert not re.search(r"(?<![\w-])border(?![\w-])", bulle), modele
+    assert "border-transparent" not in js
