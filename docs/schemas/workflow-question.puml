@@ -1,0 +1,44 @@
+@startuml workflow-question
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam defaultFontName Helvetica
+skinparam defaultFontSize 12
+skinparam ArrowColor #444444
+skinparam ActivityBackgroundColor #F8F9FA
+skinparam ActivityBorderColor #6C757D
+skinparam ActivityDiamondBackgroundColor #FFF3CD
+skinparam ActivityDiamondBorderColor #B8860B
+
+title Workflow RAG (2/2) : une question, outil rechercher_corpus
+
+start
+:Question reformulée par l'agent;
+:Vectoriser la question\n(même modèle d'embeddings que l'index);
+fork
+  :Recherche dense\n(cosinus, Qdrant);
+fork again
+  :Recherche lexicale\n(BM25 maison);
+end fork
+:Fusion RRF des rangs : 20 candidats;
+if (Reranker disponible ?) then (oui)
+  :Reclasser les 20 candidats\n(Cohere rerank-5-fast);
+else (panne)
+  :Garder l'ordre hybride\n(avertissement journalisé);
+endif
+:Garder les 5 meilleurs extraits;
+if (Similarité dense du meilleur extrait ≥ 0,35 ?) then (non)
+  :Réponse « hors corpus »\nsans appel au LLM (in_corpus = faux);
+  stop
+else (oui)
+endif
+:Neutraliser les extraits : consignes suspectes retirées,\nentourés de <extrait>, chevrons échappés;
+:Prompt strict : répondre des seuls extraits,\nciter [fichier › section], signaler les contradictions;
+:Le LLM répond en JSON;
+if (JSON valide (Pydantic) ?) then (non)
+  :Une relance, puis erreur RagError;
+else (oui)
+endif
+:Sources déduites des citations,\nvérifiées contre les extraits transmis;
+:Réponse + sources + confiance\n(similarité du meilleur extrait);
+stop
+@enduml

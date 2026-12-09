@@ -1,7 +1,19 @@
 # Test technique DevIA : assistant RAG + MCP
 
-Assistant sur le thème logistique fictif TransAlpes : RAG sur un corpus interne et
-serveur MCP d'outils. Énoncé : `docs/enonce.pdf`.
+Assistant sur le thème logistique fictif TransAlpes : il répond en combinant un **corpus interne**
+(RAG avec citation des sources et refus honnête quand la réponse n'y est pas) et des **outils
+externes** exposés par un **serveur MCP** développé ici (calcul, base de commandes, jours fériés), le
+tout orchestré par un agent dont le routage est tracé. Énoncé : `docs/enonce.pdf`.
+
+**Sommaire** : [Démarrage rapide](#démarrage-rapide) · [Architecture](#architecture) ·
+[Workflow RAG](#workflow-rag) · [Choix techniques](#choix-techniques-et-justifications) ·
+[Serveur MCP seul](#lancer-le-serveur-mcp-seul) ·
+[Objectifs atteints et non atteints](#objectifs-atteints-et-non-atteints) ·
+[Limites et pistes](#limites-connues-et-pistes-damélioration) · détail par composant :
+[ingestion](#ingestion-du-corpus-rag), [recherche](#recherche-et-réponse-sourcée),
+[reranking](#reranking-des-candidats), [agent](#agent--routage-rag-et-mcp),
+[évaluation](#évaluation-et-calibrage), [interface web](#interface-web),
+[injection](#protection-contre-linjection-de-prompts).
 
 ## Démarrage rapide
 
@@ -29,6 +41,10 @@ uv run python -m src.ingest
 uv run python -m src.agent
 ```
 
+Interface web en option (même agent, avec historique des conversations) : `uv run python -m src.web`,
+voir [Interface web](#interface-web). Les documents du corpus peuvent être en Markdown, texte, HTML,
+Word ou PDF (voir [Ingestion](#ingestion-du-corpus-rag)).
+
 Première question à poser : « Dans quel délai signaler un colis abîmé ? » (la réponse signale la
 contradiction du corpus). Les trois services sont indépendants et ne démarrent pas avec
 `docker compose up` : chacun se lance à la demande.
@@ -47,6 +63,196 @@ lancer `docker compose run --rm ingest` ; le délai de 5 minutes n'a pas été m
 développement (le build, le serveur MCP et le refus sans clé sont vérifiés) ; l'image est
 reconstruite à chaque changement du code ; le mode embarqué de Qdrant ne permet pas de lancer
 `ingest` et `agent` en même temps.
+
+## Architecture
+
+![Architecture : RAG + MCP + orchestration](docs/schemas/architecture.svg)
+
+Trois blocs, reliés par un agent qui décide :
+
+- **RAG** (`src/rag`, `src/ingest.py`) : le corpus est lu (Markdown, texte, HTML, Word, PDF), découpé
+  par sections, vectorisé et stocké dans Qdrant. Une question déclenche une recherche hybride
+  (dense + BM25, fusion RRF), un reranking, puis une réponse **sourcée** : seuil « hors corpus »,
+  citations vérifiées contre les extraits, aucune source inventée.
+- **MCP** (`mcp_server`) : un serveur de 7 outils répartis en trois domaines distincts (calcul,
+  commandes en base SQLite, jours fériés via une API web). Il tourne en processus séparé (stdio) et
+  se lance sans l'agent, voir [Lancer le serveur MCP seul](#lancer-le-serveur-mcp-seul).
+- **Orchestration** (`src/agent`) : une boucle d'appels d'outils où le modèle choisit seul entre
+  `rechercher_corpus` (le RAG) et les outils MCP, et peut enchaîner les deux (une règle dans le
+  corpus, puis un calcul). La CLI et l'interface web (avec historique SQLite) s'y branchent.
+- **Défense** (`src/security.py`) : extraits du corpus et sorties d'outils sont des données non
+  fiables, délimitées, avec retrait des consignes suspectes.
+
+**Routage traçable** : chaque appel d'outil est enregistré (nom, arguments, durée, état), affiché
+dans la CLI (`→ outil {args} · 12 ms · ok`), journalisé en JSON (logger `agent`) et visible dans la
+trace repliable de l'interface web. Le choix RAG, MCP ou les deux se lit donc dans cette trace.
+
+```
+corpus/          documents fictifs TransAlpes (Markdown) et leurs pièges (PIEGES.md)
+src/rag/         lecteurs, chunking, embeddings, index Qdrant, recherche, reranking, réponse sourcée
+src/ingest.py    ingestion incrémentale du corpus
+src/agent/       boucle d'outils, client MCP, CLI
+src/security.py  défense contre l'injection de prompts
+src/evaluation/  évaluation automatique (10 questions) et calibrage
+src/web/         interface web et historique SQLite
+mcp_server/      serveur MCP (calcul, commandes, jours fériés)
+tests/           suite pytest, sans appel réseau ni clé
+docs/            énoncé et schémas PlantUML (docs/schemas)
+```
+
+## Workflow RAG
+
+Ingestion (`python -m src.ingest`), idempotente : seuls les chunks nouveaux sont vectorisés.
+
+![Workflow RAG, ingestion](docs/schemas/workflow-ingestion.svg)
+
+Question (outil `rechercher_corpus`) : à chaque étape, une panne ou un doute se traduit par un
+comportement explicite (ordre hybride sans reranker, réponse « hors corpus », relance puis erreur).
+
+![Workflow RAG, question](docs/schemas/workflow-question.svg)
+
+Les schémas sont des sources PlantUML versionnées (`docs/schemas/*.puml`). Pour les régénérer :
+`java -jar plantuml.jar -tsvg docs/schemas/*.puml` (Java et [PlantUML](https://plantuml.com)
+requis ; Graphviz pour le schéma d'architecture).
+
+## Choix techniques et justifications
+
+| Sujet | Choix | Pourquoi |
+|---|---|---|
+| Langage, outils | Python 3.12, `uv`, `ruff`, `pytest` | Écosystème IA, dépendances figées (`uv.lock`), lint et tests en CI. |
+| Accès aux modèles | Client `openai` sur OpenRouter | Un seul fournisseur et une seule clé pour le LLM, les embeddings et le reranking ; changer de modèle = une variable. |
+| Modèle de l'agent | `anthropic/claude-sonnet-5.5` | Meilleur compromis mesuré (voir [Modèle par défaut](#modèle-par-défaut)) ; Haiku 5.5 est 14 fois moins cher mais rate le calcul après règle. |
+| Chunking | Par sections (titres), 1 000 caractères, chevauchement 150, tableaux gardés entiers | La section donne la citation `[fichier › section]` ; 1 000 caractères tiennent dans les 512 jetons du modèle de repli ; une grille tarifaire coupée serait inexploitable. |
+| Embeddings | `qwen/qwen3-embedding-8b`, repli `multilingual-e5-large` | Multilingue (corpus français) et long contexte ; le repli ne joue qu'à la création de l'index : mélanger deux modèles n'a pas de sens. |
+| Stockage vectoriel | Qdrant en mode embarqué (`data/index`) | Aucun serveur à lancer pour un test technique, similarité cosinus, texte conservé pour le lexical. Contrepartie : un seul processus à la fois. |
+| Retrieval | Hybride dense + BM25 maison, fusion RRF, reranking Cohere sur 20 candidats | Mesuré sur 13 questions : rappel@5 de 0,85 (dense) à 1,00 (hybride + reranking) avec le modèle principal. |
+| Anti-hallucination | Seuil de similarité (0,35), sortie JSON validée, sources déduites des citations vérifiées | Le code, pas le modèle, décide de « hors corpus » et de la liste des sources. |
+| MCP | SDK officiel (`FastMCP`, `mcp<2`), transport stdio, logique métier hors du serveur | Lancement indépendant de l'agent ; calculs en `Decimal` et testables sans MCP. |
+| Agent | Boucle d'appels d'outils maison, sans framework d'agents | Routage lisible et tracé, garde-fous explicites (8 étapes, délais, anti-boucle) ; peu de dépendances. |
+| Injection de prompts | Délimitation, retrait des consignes suspectes, journal (3 couches) | Aucune couche n'est suffisante seule ; voir [Protection contre l'injection de prompts](#protection-contre-linjection-de-prompts). |
+| Formats du corpus | Markdown, texte, HTML, Word, PDF avec texte | Le corpus fourni est en Markdown (fictif, écrit pour l'exercice) ; l'entreprise réelle a surtout des PDF et des fichiers Word. Contenu invisible jamais extrait. |
+| Interface | Starlette + page statique (Tailwind compilé, aucune ressource externe), conversations en SQLite | Complément de la CLI ; sécurité par défaut (CSP stricte, `127.0.0.1`, contrôles d'origine). |
+
+## Lancer le serveur MCP seul
+
+Le serveur n'a besoin ni de l'agent, ni de clé OpenRouter, ni de `.env` :
+
+```bash
+uv run python -m mcp_server                  # serveur stdio (processus à laisser ouvert)
+uv run python -m mcp_server.seed_orders      # une fois : data/orders.db (30 commandes fictives)
+docker compose run --rm -T mcp               # idem avec Docker (base de commandes déjà générée)
+```
+
+Outils exposés :
+
+| Domaine | Outils |
+|---|---|
+| Calcul | `calculer_frais_expedition`, `appliquer_remise`, `convertir_devise` |
+| Base de données (SQLite, lecture seule) | `statut_commande`, `commandes_en_retard`, `rechercher_commandes_client` |
+| Web (API Nager.Date) | `jours_feries` |
+
+Réglages optionnels : `MCP_TOOL_TIMEOUT_S` (délai par appel, 10 s) et `ORDERS_DB_PATH`. Pour
+brancher un client MCP quelconque, déclarer une commande stdio, par exemple :
+
+```json
+{
+  "mcpServers": {
+    "transalpes": {
+      "command": "uv",
+      "args": ["run", "--directory", "/chemin/vers/le/depot", "python", "-m", "mcp_server"]
+    }
+  }
+}
+```
+
+Vérification sans agent, avec le client du SDK `mcp` (liste les 7 outils, convertit 100 EUR en CHF) :
+
+```python
+import asyncio
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+async def main():
+    params = StdioServerParameters(command="uv", args=["run", "python", "-m", "mcp_server"])
+    async with stdio_client(params) as (lecture, ecriture):
+        async with ClientSession(lecture, ecriture) as session:
+            await session.initialize()
+            print([t.name for t in (await session.list_tools()).tools])
+            r = await session.call_tool(
+                "convertir_devise", {"amount": 100, "from_currency": "EUR", "to_currency": "CHF"}
+            )
+            print(r.content[0].text)
+
+asyncio.run(main())   # à lancer depuis la racine du dépôt
+```
+
+Cet exemple a été exécuté tel quel ; la configuration JSON ci-dessus est générique et n'a pas été
+essayée avec un client précis.
+
+## Objectifs atteints et non atteints
+
+| Exigence de l'énoncé | État | Détail |
+|---|---|---|
+| RAG : ingestion, chunking, indexation, retrieval, génération sourcée | Atteint | Hybride + reranking ; citations vérifiées ; cas « hors corpus » sans génération. |
+| Honnêteté : dire quand la réponse n'est pas dans le corpus | Atteint | Seuil + consigne ; la contradiction du corpus est signalée, l'information absente n'est pas inventée. |
+| Serveur MCP, plusieurs domaines distincts, agent connecté | Atteint | 7 outils, 3 domaines (calcul, base de données, web). |
+| Routage RAG / MCP / les deux, traçable | Atteint | Décidé par le modèle, tracé à chaque appel ; dépend du modèle (voir limites). |
+| Cas d'échec : délai d'un outil, question ambiguë ou hors sujet, boucle | Atteint | Délais, relances bornées, 8 étapes au plus, messages clairs ; l'ambiguïté repose sur la consigne système. |
+| Troisième domaine d'outils | Atteint | Jours fériés (API web), donnée traitée comme non fiable. |
+| Évaluation automatique sur 8 à 10 questions, avec rapport | Atteint | 10 questions, rapport Markdown, recherche et seuil mesurés. Score de l'agent : 8/10 à 9/10 selon l'exécution. |
+| Protection contre l'injection de prompts | Atteint (base) | Corpus piégé neutralisé ; protection par motifs, donc contournable (voir limites). |
+| README, corpus, code MCP lançable seul | Atteint | Ce document ; 11 documents fictifs ; section ci-dessus. |
+| En plus : interface web avec historique, formats PDF, Word et HTML, Docker | Fait | Hors énoncé. |
+
+**Non atteint, ou atteint avec réserve** :
+
+- **Score de l'agent < 10/10, et instable** : Q09 (règle du corpus puis calcul) réussie à une
+  exécution de Sonnet 5.5, ratée à la suivante ; une seule exécution par question, donc les écarts
+  entre modèles sont indicatifs.
+- **Seuil `RETRIEVAL_THRESHOLD` = 0,35 non recalibré** sur les mesures : la commande
+  `python -m src.evaluation` le recommande, mais 13 questions du corpus contre 7 hors corpus (dont
+  plusieurs hors sujet évident) donnent une valeur optimiste ; je ne l'ai pas modifiée sur si peu.
+- **Démarrage en 5 minutes non mesuré** avec une vraie clé dans l'environnement de développement
+  (build, serveur MCP et refus sans clé vérifiés).
+- **`MAX_TOKENS` = 2000 est provisoire** : choisi pour éviter les erreurs 402 d'OpenRouter, pas
+  mesuré sur les réponses réelles.
+- **Pas testé** : l'interface web dans un navigateur automatisé (vérifiée à la main), les PDF et
+  fichiers Word d'entreprise réels (seulement des fichiers générés par les tests).
+
+## Limites connues et pistes d'amélioration
+
+Limites principales (le détail de chaque composant est dans les sections qui suivent) :
+
+- **Dépendance au modèle** : le routage, la détection d'ambiguïté et le refus hors sujet sont
+  obtenus par la consigne système et varient d'une exécution à l'autre.
+- **Citations** : la validation vérifie qu'une citation désigne un extrait transmis, pas que
+  l'affirmation en provient.
+- **Injection** : la détection par motifs laisse passer une formulation inédite ou déguisée, et peut
+  retirer une phrase légitime. La délimitation et la consigne système sont la protection de fond.
+- **Un processus à la fois** : Qdrant embarqué verrouille l'index ; la CLI, l'ingestion et le serveur
+  web ne se lancent pas ensemble.
+- **Interface web** : sans authentification ni comptes (usage local, une personne), questions traitées
+  une à la fois, réponse affichée d'un bloc.
+- **Ingestion** : pas d'OCR (un PDF scanné est refusé), titres de PDF non reconnus sans signets,
+  texte caché d'un PDF non détectable, pas d'import de fichiers depuis l'interface.
+- **Services tiers** : OpenRouter (LLM, embeddings, reranking : le texte des extraits leur est
+  envoyé) et Nager.Date (sans garantie de disponibilité, sans cache).
+
+Pistes d'amélioration, par ordre de valeur :
+
+1. Étendre le jeu d'évaluation (plus de questions, plusieurs exécutions par question, questions
+   hors corpus plus difficiles) pour recalibrer le seuil et comparer les modèles sérieusement.
+2. Vérifier chaque affirmation contre l'extrait cité (contrôle d'entailment) et contraindre l'agent
+   à citer dans sa réponse finale.
+3. Passer à un Qdrant en serveur pour permettre l'ingestion pendant que l'agent répond.
+4. OCR et reconnaissance des titres de PDF ; import de fichiers depuis l'interface, avec
+   authentification.
+5. Réponse en flux (streaming) dans l'interface, authentification et comptes.
+6. Déduire la zone tarifaire du pays de destination au lieu de la laisser choisir par le modèle.
+
+---
+
+Les sections suivantes détaillent chaque composant : commandes, options, mesures et limites propres.
 
 ## Lancement détaillé
 
@@ -171,8 +377,6 @@ en même temps ; l'injection de prompt est traitée par la défense décrite dan
 - Un index créé avant l'ajout des préfixes d'embeddings est reconnu comme ancien format et
   reconstruit par `python -m src.ingest`, avec le modèle principal même si l'ancien index utilisait
   le modèle de repli.
-
-(le reste du README sera complété ticket par ticket)
 
 ## Reranking des candidats
 
@@ -352,7 +556,7 @@ recommandé est optimiste.
 
 | Modèle | Score | Q09 | Coût d'une évaluation |
 |---|---|---|---|
-| Sonnet 5.5 | 8/10 | réussie | ≈ 0,21 $ |
+| Sonnet 5.5 | 8/10, puis 9/10 (deux exécutions) | réussie la première fois, ratée la seconde | ≈ 0,21 $ |
 | Haiku 5.5 | 8/10 (2 exécutions complètes) | ratée deux fois (pas de calcul après la règle) | ≈ 0,015 $ |
 | Mistral Large 4 | 7/10 | n. c. | ≈ 0,14 $ (lent, délais d'outil dépassés) |
 

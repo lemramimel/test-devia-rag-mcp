@@ -1,0 +1,81 @@
+@startuml architecture
+skinparam backgroundColor white
+skinparam shadowing false
+skinparam defaultFontName Helvetica
+skinparam defaultFontSize 12
+skinparam roundCorner 8
+skinparam ArrowColor #444444
+skinparam NoteBackgroundColor #FFFBE6
+skinparam NoteBorderColor #B8860B
+skinparam rectangle {
+  BackgroundColor #F8F9FA
+  BorderColor #6C757D
+}
+skinparam database {
+  BackgroundColor #FFF3CD
+  BorderColor #B8860B
+}
+skinparam cloud {
+  BackgroundColor #E7F1FF
+  BorderColor #3D7BC4
+}
+top to bottom direction
+
+title Architecture : RAG + MCP + orchestration
+
+actor "Utilisateur" as U
+
+rectangle "CLI\npython -m src.agent" as CLI
+rectangle "Interface web\npython -m src.web" as WEB
+database "SQLite\nconversations" as CONV
+
+rectangle "Agent : orchestration et routage (src/agent)" as AG #E9F5E9 {
+  rectangle "Le LLM choisit les outils, enchaîne jusqu'à 8 étapes\ndélais, anti-boucle, trace de chaque appel" as LOOP
+}
+
+rectangle "RAG (src/rag)\nrechercher_corpus" as RAG #EAF2FB {
+  rectangle "Recherche hybride\ndense + BM25 + RRF,\nreranking" as RET
+  rectangle "Seuil hors corpus,\ngénération sourcée,\ncitations vérifiées" as GEN
+}
+database "Qdrant embarqué\ndata/index" as IDX
+
+rectangle "Serveur MCP (mcp_server)\nstdio, lancé à part ou par l'agent" as MCP #F3E8FF {
+  rectangle "Calcul\nfrais, remise,\ndevise" as T1
+  rectangle "Commandes\nSQLite, lecture seule" as T2
+  rectangle "Jours fériés\n(web)" as T3
+}
+cloud "API Nager.Date" as NAGER
+
+cloud "OpenRouter\nLLM, embeddings, reranking" as OR
+
+rectangle "Ingestion : python -m src.ingest" as ING #FFF8E1 {
+  rectangle "Corpus\n.md .txt .html .docx .pdf" as CORP
+  rectangle "Lecteurs\npar format" as LOAD
+  rectangle "Chunking\npar sections" as CHK
+}
+
+U --> CLI
+U --> WEB
+WEB --> CONV : historique
+CLI --> AG
+WEB --> AG
+AG --> RAG : question\nsur le corpus
+AG --> MCP : appel d'outil\n(client MCP)
+AG --> OR : LLM
+
+RET --> GEN
+RAG --> IDX : lecture
+RAG --> OR : embeddings,\nrerank, LLM
+T3 --> NAGER
+
+CORP --> LOAD
+LOAD --> CHK
+CHK --> IDX : écriture
+CHK --> OR : embeddings
+
+note right of AG
+  Extraits du corpus et sorties d'outils sont
+  des données non fiables : délimitées,
+  consignes suspectes retirées (src/security.py)
+end note
+@enduml
