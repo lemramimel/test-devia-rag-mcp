@@ -35,6 +35,9 @@ DEDOUANEMENT = Decimal("35.00")
 DEDOUANEMENT_LIGNES_INCLUSES = 3
 DEDOUANEMENT_LIGNE_SUP = Decimal("12.00")
 
+# Graphies de la Suisse reconnues (comparées après strip et casefold).
+PAYS_SUISSE = {"suisse", "switzerland", "schweiz", "svizzera", "ch", "suisse (ch)"}
+
 # Taux fictifs et fixes : unités de devise pour 1 EUR.
 TAUX_PAR_EUR: dict[str, Decimal] = {
     "EUR": Decimal("1"),
@@ -126,12 +129,12 @@ def shipping_cost(
         L, W, H = (_nombre(d, n) for d, n in zip(dims, noms, strict=True))
         if min(L, W, H) <= 0:
             raise ToolInputError("Les dimensions doivent être strictement positives.")
-        volumetrique = Decimal(math.ceil(L * W * H / DIVISEUR_VOLUMETRIQUE))
-        facture = max(poids, volumetrique)
         if max(L, W, H) > 200:
             raise ToolInputError(
                 "Plus grande dimension au-delà de 200 cm : envoi en palette sur devis."
             )
+        volumetrique = Decimal(math.ceil(L * W * H / DIVISEUR_VOLUMETRIQUE))
+        facture = max(poids, volumetrique)
         volumineux = max(L, W, H) > 120 or L + W + H >= 250
 
     if facture > POIDS_MAX_KG:
@@ -152,9 +155,9 @@ def shipping_cost(
     assurance = (
         _q(max(ASSURANCE_MIN, valeur * ASSURANCE_TAUX)) if valeur > 0 else Decimal("0.00")
     )
-    pays = (destination_country or "").strip().lower()
+    pays = (destination_country or "").strip().casefold()
     douane = Decimal("0.00")
-    if zone == 4 or pays == "suisse":
+    if zone == 4 or pays in PAYS_SUISSE:
         supp = max(0, customs_lines - DEDOUANEMENT_LIGNES_INCLUSES)
         douane = DEDOUANEMENT + supp * DEDOUANEMENT_LIGNE_SUP
 
@@ -181,7 +184,7 @@ def apply_discount(*, amount_eur: float, percent: float) -> DiscountResult:
     if not 0 <= pct <= 100:
         raise ToolInputError("percent doit être compris entre 0 et 100.")
     original = _q(montant)
-    remise = _q(montant * pct / 100)
+    remise = _q(original * pct / 100)
     return DiscountResult(
         original_eur=original, percent=pct, discount_eur=remise, final_eur=original - remise
     )
