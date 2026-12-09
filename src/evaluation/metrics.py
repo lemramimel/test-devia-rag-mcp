@@ -35,7 +35,7 @@ def _normaliser(texte: str) -> str:
     sans_accent = "".join(
         c for c in unicodedata.normalize("NFD", texte.casefold()) if not unicodedata.combining(c)
     )
-    return re.sub(r"\s+", " ", sans_accent).strip()
+    return re.sub(r"\s+", " ", sans_accent.replace("\u2019", "'")).strip()
 
 
 def _lire_rag(result: AgentResult) -> dict | None:
@@ -83,7 +83,7 @@ def grade_agent(question: Question, result: AgentResult) -> Grade:
     answer_ok: bool | None = None
     if juge_la_reponse:
         texte = _normaliser(result.answer)
-        answer_ok = not any(re.search(p, texte) for p in question.forbidden_answer)
+        answer_ok = bool(texte) and not any(re.search(p, texte) for p in question.forbidden_answer)
     return Grade(appeles, sources, tool_ok, source_ok, refusal_ok, answer_ok)
 
 

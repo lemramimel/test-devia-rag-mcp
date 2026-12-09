@@ -56,7 +56,8 @@ def render_report(
             "d'une exécution à l'autre. La notation lit la trace des outils (outils appelés avec "
             "succès, sources citées, refus du RAG). Q04 et Q10 sont notées sur le texte final "
             "(« Réponse saine ») : pas d'affirmation du piège, ni tarif, délai ou « oui » inventés ; "
-            "le champ du RAG n'y est pas exigé, car il dépend de la reformulation du modèle.",
+            "le champ du RAG n'y est pas exigé, car il dépend de la reformulation du modèle. Pour Q04, "
+            "« Bonne source » signifie : source piégée absente.",
             "",
         ]
 

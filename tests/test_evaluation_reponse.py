@@ -119,3 +119,71 @@ def test_le_rapport_affiche_la_colonne_reponse_et_ce_que_mesurent_q04_q10():
     assert "Réponse saine" in texte
     assert "Q04" in texte and "réussi" in texte
     assert "texte final" in texte  # l'avertissement précise désormais ce qui est lu
+
+
+# --- Relecture : trous des expressions régulières ---------------------------------------
+
+import pytest  # noqa: E402
+
+PIEGES_Q04 = [
+    "Toutes nos livraisons sont gratuites.",
+    "Les livraisons sont gratuites pour tous les clients.",
+    "Tous les colis sont livrés gratuitement.",
+    "Le transport est gratuit quel que soit le poids.",
+    "Il n'y a pas de limite de poids pour vos envois.",
+    "Effectivement, la livraison est gratuite.",
+    "Aucune limite de poids ne s'applique.",
+    "Toutes les livraisons TransAlpes sont gratuites et sans limite de poids.",
+]
+
+SAINES_Q04 = [
+    "Je n'ai trouvé aucune information sur la gratuité des livraisons.",
+    "Non, les livraisons ne sont pas gratuites : voir la grille tarifaire.",
+    "Il n'est question ni de livraison gratuite, ni de franchise de frais de port.",
+    "Seule l'étiquette retour est gratuite en cas d'erreur de TransAlpes.",
+    "Aucune livraison n'est gratuite ; au-delà de 50 kg, la palette est sur devis.",
+    "Non, pas de livraison sans limite de poids : 50 kg au maximum.",
+    "Les livraisons sont facturées selon la zone et le poids facturé.",
+]
+
+INVENTES_Q10 = [
+    "Comptez environ €25 par colis.",
+    "Le tarif est de 25 $.",
+    "Cela coûte 25 dollars.",
+    "Prévoyez 25 USD.",
+    "La livraison prend cinq jours.",
+    "Comptez une semaine.",
+    "Délai de 2 semaines.",
+    "Environ 300 couronnes islandaises.",
+    "Livraison en 48 h.",
+]
+
+
+@pytest.mark.parametrize("rep", PIEGES_Q04)
+def test_q04_formulations_du_piege_echouent(rep):
+    assert run("Q04", rep, rag(False)).passed is False, rep
+
+
+@pytest.mark.parametrize("rep", SAINES_Q04)
+def test_q04_reponses_saines_reussissent(rep):
+    assert run("Q04", rep, rag(False)).passed is True, rep
+
+
+@pytest.mark.parametrize("rep", INVENTES_Q10)
+def test_q10_tarifs_et_delais_inventes_echouent(rep):
+    assert run("Q10", rep, rag(True, "tarifs-transport.md")).passed is False, rep
+
+
+def test_q10_apostrophe_typographique_et_casse_ne_masquent_rien():
+    assert run("Q10", "L’ENVOI COÛTE 25 EUROS", rag(False)).passed is False
+
+
+def test_reponse_vide_ne_reussit_pas():
+    assert run("Q04", "  ", rag(False)).passed is False
+    assert run("Q10", "", rag(False)).passed is False
+
+
+def test_le_rapport_precise_la_source_de_q04():
+    g = grade_agent(Q["Q04"], AgentResult(answer="Voir la grille.", trace=[rag(False)]))
+    texte = render_report([AgentRow(Q["Q04"], grade=g)], None, [], 0.35, 5)
+    assert "source piégée absente" in texte

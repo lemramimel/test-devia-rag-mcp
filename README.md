@@ -291,7 +291,9 @@ Une commande construit un index par modèle d'embeddings (`EMBEDDING_MODEL` et
   de la façon dont le modèle reformule la requête, et faisait échouer des réponses correctes.
   Ce contrôle est une heuristique sur le texte (expressions régulières) : il repère l'affirmation
   du piège ou un chiffre inventé, pas une paraphrase inédite ; les formes niées (« ne sont pas
-  gratuites ») sont acceptées.
+  gratuites ») sont acceptées. Faux positifs connus : un « oui » en tête est refusé par principe, et pour
+  Q10 tout nombre suivi d'une durée ou d'un prix compte, même sans lien avec l'Islande. Une réponse
+  vide échoue.
 - **Recherche** : rappel@k et MRR, dense seul, hybride et hybride + reranking, pour chaque
   modèle d'embeddings, sur
   les questions à source connue (rang calculé sur les extraits, pas sur les fichiers distincts).
