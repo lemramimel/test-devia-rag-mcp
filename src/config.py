@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import Field, SecretStr, ValidationError, field_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -15,7 +15,14 @@ class Settings(BaseSettings):
 
     openrouter_api_key: SecretStr
     openrouter_model: str = Field("anthropic/claude-sonnet-4.5", min_length=1)
-    embedding_model: str = Field("openai/text-embedding-3-small", min_length=1)
+    embedding_model: str = Field("qwen/qwen3-embedding-8b", min_length=1)
+    # Utilisé seulement si le modèle principal échoue lors de la création de l'index.
+    embedding_fallback_model: str = "intfloat/multilingual-e5-large"
+    corpus_dir: str = "corpus"
+    index_dir: str = "data/index"
+    # Le modèle de repli lit au plus 512 jetons : environ 1 000 caractères de français.
+    chunk_max_chars: int = Field(1000, gt=0)
+    chunk_overlap: int = Field(150, ge=0)
     # Similarité minimale (0 à 1, plus haut = plus proche) ; 0 désactive le seuil.
     retrieval_threshold: float = 0.35
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
@@ -34,6 +41,12 @@ class Settings(BaseSettings):
             raise ValueError("doit être compris entre 0 et 1")
         return v
 
+    @model_validator(mode="after")
+    def _chevauchement_inferieur_a_la_taille(self) -> "Settings":
+        if self.chunk_overlap >= self.chunk_max_chars:
+            raise ValueError("CHUNK_OVERLAP doit être strictement inférieur à CHUNK_MAX_CHARS")
+        return self
+
     @field_validator("log_level", mode="before")
     @classmethod
     def _niveau_en_majuscules(cls, v: object) -> object:
@@ -47,7 +60,7 @@ def load_settings(env_file: str | None = ".env") -> Settings:
     except ValidationError as exc:
         lignes = []
         for err in exc.errors():
-            nom = str(err["loc"][0]).upper() if err["loc"] else "?"
+            nom = str(err["loc"][0]).upper() if err["loc"] else "CONFIGURATION"
             if err["type"] == "missing":
                 lignes.append(f"{nom} : variable obligatoire manquante")
             else:
