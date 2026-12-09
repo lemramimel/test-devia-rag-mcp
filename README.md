@@ -3,7 +3,51 @@
 Assistant sur le thème logistique fictif TransAlpes : RAG sur un corpus interne et
 serveur MCP d'outils. Énoncé : `docs/enonce.pdf`.
 
-## Lancement
+## Démarrage rapide
+
+Objectif : de zéro à une première réponse en moins de 5 minutes (build ou `uv sync` : 1 à 2 minutes,
+indexation du corpus : quelques dizaines de secondes, selon le réseau et OpenRouter). Seule
+condition : une clé OpenRouter.
+
+```bash
+cp .env.example .env                  # renseigner OPENROUTER_API_KEY
+```
+
+**Avec Docker** (Docker Compose v2) :
+
+```bash
+docker compose run --rm ingest        # indexe le corpus, une fois (volume « index »)
+docker compose run --rm agent         # CLI interactive ; « quitter » pour sortir
+docker compose run --rm -T mcp        # serveur MCP seul, en stdio, sans clé
+```
+
+**Sans Docker** (Python 3.12 et [uv](https://docs.astral.sh/uv/)) :
+
+```bash
+uv sync
+uv run python -m src.ingest
+uv run python -m src.agent
+```
+
+Première question à poser : « Dans quel délai signaler un colis abîmé ? » (la réponse signale la
+contradiction du corpus). Les trois services sont indépendants et ne démarrent pas avec
+`docker compose up` : chacun se lance à la demande.
+
+- **Image** : `python:3.12-slim`, dépendances exactement celles de `uv.lock` (sans les outils de
+  développement), utilisateur non root, corpus et base de commandes fictive embarqués. La clé
+  OpenRouter n'est jamais dans l'image : elle est lue dans `.env` à l'exécution, et `.dockerignore`
+  exclut `.env`, `.git` et les données locales.
+- **Agent** : il lance lui-même son serveur MCP en sous-processus stdio dans son conteneur ; le service
+  `mcp` sert à brancher un autre client MCP (`docker compose run --rm -T mcp`).
+- **Index** : volume Docker nommé `index`, partagé par `ingest` et `agent` ; `docker compose down -v`
+  le supprime. Le build et le lancement du service `mcp` ne nécessitent aucune clé.
+
+Limites : le délai de 5 minutes n'a pas été mesuré avec une vraie clé dans l'environnement de
+développement (le build, le serveur MCP et le refus sans clé sont vérifiés) ; l'image est
+reconstruite à chaque changement du code ; le mode embarqué de Qdrant ne permet pas de lancer
+`ingest` et `agent` en même temps.
+
+## Lancement détaillé
 
 ```bash
 uv sync                      # installe les dépendances depuis uv.lock
