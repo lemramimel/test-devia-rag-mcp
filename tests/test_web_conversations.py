@@ -477,7 +477,22 @@ def test_un_bouton_d_ouverture_reste_dans_l_entete_quand_la_barre_est_repliee():
     assert 'aria-controls="barre"' in bouton and "aria-expanded" in bouton
     assert "aria-label" in bouton
     js = (STATIC / "app.js").read_text(encoding="utf-8")
-    assert "ouvrir-barre" in js
+    corps = _balise(js, r"function appliquerBarre\(ouverte\) \{.*?\n  \}")
+    assert 'basculeBarre.setAttribute("aria-expanded"' in corps
+    assert 'ouvrirBarre.setAttribute("aria-expanded"' in corps
+    assert 'ouvrirBarre.classList.toggle("hidden", ouverte)' in corps
+
+
+def test_le_focus_suit_le_repli_et_l_ouverture_de_la_barre():
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    repli = _balise(js, r"basculeBarre\.addEventListener\(\"click\".*?\n  \}\);")
+    assert "appliquerBarre(false)" in repli and "ouvrirBarre.focus()" in repli
+    ouverture = _balise(js, r"ouvrirBarre\.addEventListener\(\"click\".*?\n  \}\);")
+    assert "appliquerBarre(true)" in ouverture and "basculeBarre.focus()" in ouverture
+    fond = _balise(js, r"fondBarre\.addEventListener\(\"click\".*?\n  \}\);")
+    assert "ouvrirBarre.focus()" in fond
+    echap = _balise(js, r"evt\.key === \"Escape\" && !grandEcran.*?\n    \}")
+    assert "appliquerBarre(false)" in echap and "ouvrirBarre.focus()" in echap
 
 
 def test_la_colonne_des_reponses_est_plus_large_que_3xl():
@@ -496,4 +511,8 @@ def test_les_reponses_n_ont_pas_de_bordure():
         article = _balise(html, rf'<template id="{modele}">.*?</template>')
         bulle = _balise(article, r'<div class="bulle[^"]*"')
         assert not re.search(r"(?<![\w-])border(?![\w-])", bulle), modele
+        if modele != "tpl-attente":
+            assert "max-w-[90%]" in bulle, modele
+    erreur = _balise(html, r'<template id="tpl-erreur">.*?</template>')
+    assert "bg-destructive/10" in _balise(erreur, r'<div class="bulle[^"]*"')
     assert "border-transparent" not in js
