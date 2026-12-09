@@ -107,6 +107,15 @@ class VectorStore:
     def set_payload(self, id: str, payload: dict) -> None:
         self._client.set_payload(self._collection, payload=payload, points=[id])
 
+    def search(self, vector: list[float], limit: int) -> list[tuple[str, float, dict]]:
+        """Les `limit` points les plus proches (cosinus), du plus au moins proche."""
+        if not self._client.collection_exists(self._collection):
+            return []
+        reponse = self._client.query_points(
+            self._collection, query=vector, limit=limit, with_payload=True
+        )
+        return [(str(p.id), p.score, p.payload or {}) for p in reponse.points]
+
     def ids(self) -> set[str]:
         return {str(r.id) for r in self._scroll(with_payload=False)}
 
