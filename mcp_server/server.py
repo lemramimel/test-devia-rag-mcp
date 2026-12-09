@@ -201,7 +201,7 @@ def create_server(
             int, Field(ge=1, le=orders.LIMITE_MAX, description="Nombre maximal de commandes.")
         ] = 20,
     ) -> orders.LateOrders:
-        jour = orders.parse_date(as_of, "as_of") if as_of else None
+        jour = None if as_of is None else orders.parse_date(as_of, "as_of")
         return await executer(
             "commandes_en_retard", lambda **kw: lire("late_orders", **kw), as_of=jour, limit=limit
         )

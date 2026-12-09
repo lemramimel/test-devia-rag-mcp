@@ -45,7 +45,7 @@ _RETARD = " WHERE o.status <> 'Livré' AND o.promised_date < ?"
 _ORDRE_RETARD = " ORDER BY o.promised_date, o.tracking_number LIMIT ?"
 SQL_RETARD = "SELECT " + _COLONNES + _FROM + _RETARD + _ORDRE_RETARD
 SQL_RETARD_TOTAL = "SELECT COUNT(*)" + _FROM + _RETARD
-_CLIENT = " WHERE o.customer LIKE ? ESCAPE '\\'"
+_CLIENT = " WHERE fold(o.customer) LIKE ? ESCAPE '\\'"
 _ORDRE_CLIENT = " ORDER BY o.customer, o.tracking_number LIMIT ?"
 SQL_CLIENT = "SELECT " + _COLONNES + _FROM + _CLIENT + _ORDRE_CLIENT
 SQL_CLIENT_TOTAL = "SELECT COUNT(*)" + _FROM + _CLIENT
@@ -101,6 +101,13 @@ def _ligne(r: tuple) -> dict:
     }
 
 
+_AUTORISES = {sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION}
+
+
+def _autoriser(action: int, *_: object) -> int:
+    return sqlite3.SQLITE_OK if action in _AUTORISES else sqlite3.SQLITE_DENY
+
+
 class OrderStore:
     """Connexion en lecture seule : le fichier est ouvert `mode=ro` et `query_only` est actif."""
 
@@ -113,6 +120,12 @@ class OrderStore:
             )
         self.connection = sqlite3.connect(f"{chemin.resolve().as_uri()}?mode=ro", uri=True)
         self.connection.execute("PRAGMA query_only = ON")
+        # LIKE ne replie la casse que pour l'ASCII : on compare des textes repliés (é = É).
+        self.connection.create_function(
+            "fold", 1, lambda t: t.casefold() if isinstance(t, str) else t, deterministic=True
+        )
+        # Seuls SELECT, lecture de colonnes et fonctions passent (ni ATTACH ni PRAGMA).
+        self.connection.set_authorizer(_autoriser)
 
     def close(self) -> None:
         self.connection.close()
@@ -153,7 +166,7 @@ class OrderStore:
             raise ToolInputError("query doit contenir de 2 à 100 caractères.")
         # `%`, `_` et `\` sont des caractères ordinaires : on les neutralise dans le motif.
         echappe = texte.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        motif = f"%{echappe}%"
+        motif = f"%{echappe.casefold()}%"
         lignes = self.connection.execute(SQL_CLIENT, (motif, limit)).fetchall()
         total = self.connection.execute(SQL_CLIENT_TOTAL, (motif,)).fetchone()[0]
         return CustomerOrders(

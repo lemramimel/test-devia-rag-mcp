@@ -12,7 +12,7 @@ import pytest
 from mcp.server.fastmcp.exceptions import ToolError
 
 from mcp_server import orders, seed_orders
-from mcp_server.pricing import ToolInputError
+from mcp_server.errors import ToolInputError
 from mcp_server.server import create_server
 
 AUJOURD_HUI = date(2026, 12, 9)
@@ -163,10 +163,12 @@ def test_apostrophe_legitime_fonctionne(store):
 
 
 def test_base_ouverte_en_lecture_seule(store):
-    with pytest.raises(sqlite3.OperationalError):
+    # L'autorisation refuse avant même l'écriture (DatabaseError, parent d'OperationalError).
+    with pytest.raises(sqlite3.DatabaseError):
         store.connection.execute("DELETE FROM orders")
-    with pytest.raises(sqlite3.OperationalError):
+    with pytest.raises(sqlite3.DatabaseError):
         store.connection.execute("DROP TABLE orders")
+    assert store.connection.execute("SELECT COUNT(*) FROM orders").fetchone()[0] == len(LIGNES)
 
 
 def test_aucun_sql_construit_par_concatenation():
@@ -267,3 +269,35 @@ def test_outil_base_absente_erreur_explicite(tmp_path):
     s = create_server(orders_db=tmp_path / "absente.db")
     with pytest.raises(ToolError, match="seed_orders"):
         appel(s, "statut_commande", {"tracking_number": "TA0000000001"})
+
+
+# --- correctifs de relecture ----------------------------------------------------
+
+
+def test_recherche_insensible_a_la_casse_avec_accents(store):
+    assert store.search_by_customer("CYCLES 100% LÉMAN").count == 2
+    assert store.search_by_customer("léman").count == 2
+
+
+def test_attach_et_pragma_refuses(store, tmp_path):
+    cible = tmp_path / "pirate.db"
+    with pytest.raises(sqlite3.DatabaseError):
+        store.connection.execute("ATTACH DATABASE ? AS x", (str(cible),))
+    with pytest.raises(sqlite3.DatabaseError):
+        store.connection.execute("PRAGMA query_only = OFF")
+    assert not cible.exists()
+
+
+def test_date_de_reference_vide_refusee(db):
+    with pytest.raises(ToolError, match="as_of"):
+        appel(create_server(orders_db=db), "commandes_en_retard", {"as_of": ""})
+
+
+def test_appels_paralleles(db):
+    async def lot():
+        s = create_server(orders_db=db)
+        return await asyncio.gather(
+            *[s.call_tool("rechercher_commandes_client", {"query": "Dupont"}) for _ in range(8)]
+        )
+
+    assert len(asyncio.run(lot())) == 8
