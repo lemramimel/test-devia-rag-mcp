@@ -65,7 +65,7 @@ def chunk_corpus(
     chunks: list[Chunk] = []
     for path in fichiers:
         chunks.extend(
-            chunk_markdown(path.name, path.read_text(encoding="utf-8"), max_chars, overlap)
+            chunk_markdown(path.name, path.read_text(encoding="utf-8-sig"), max_chars, overlap)
         )
     return chunks
 
@@ -121,8 +121,16 @@ def _split_table(block: str, max_chars: int) -> list[str]:
     lignes = block.splitlines()
     entete = lignes[:2] if len(lignes) > 1 and _TABLE_SEPARATOR.match(lignes[1]) else lignes[:1]
     prefixe = "\n".join(entete)
-    if len(prefixe) + 1 >= max_chars or len(lignes) <= len(entete):
-        return _split_text(block, max_chars)  # en-tête trop grand ou sans lignes : rien à répéter
+    lignes_de_donnees = lignes[len(entete) :]
+    place = max_chars - len(prefixe) - 1
+    if (
+        place <= 0
+        or not lignes_de_donnees
+        or any(len(ligne) > place for ligne in lignes_de_donnees)
+    ):
+        return _split_text(
+            block, max_chars
+        )  # rien à répéter, ou une ligne ne tient pas avec l'en-tête
     parts: list[str] = []
     courant = prefixe
     for ligne in lignes[len(entete) :]:

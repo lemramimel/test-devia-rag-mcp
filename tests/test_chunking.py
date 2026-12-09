@@ -219,3 +219,17 @@ def test_exclusion_insensible_a_la_casse(tmp_path):
     (tmp_path / "Pieges.MD").write_text("# P\n\nMeta.\n")
     (tmp_path / "doc.md").write_text(DOC)
     assert {c.file for c in chunk_corpus(tmp_path)} == {"doc.md"}
+
+
+def test_en_tete_conserve_quand_toutes_les_lignes_sont_trop_longues():
+    lignes = [f"| {'donnee ' * (8 + i)}| {i} |" for i in range(4)]
+    bloc = "\n".join(["| a | b |", "|---|---|", *lignes])
+    chunks = chunk_markdown("t.md", f"# T\n\n## S\n\n{bloc}\n", max_chars=40, overlap=0)
+    assert all(len(c.text) <= 40 for c in chunks)
+    corps = " ".join(c.text for c in chunks)
+    assert all(mot in corps for mot in bloc.split())
+
+
+def test_fichier_avec_bom_garde_son_titre(tmp_path):
+    (tmp_path / "bom.md").write_bytes("﻿# Titre\n\n## Section\n\nDu texte.\n".encode())
+    assert [c.section for c in chunk_corpus(tmp_path)] == ["Titre › Section"]

@@ -2,6 +2,7 @@ from types import SimpleNamespace
 
 import openai
 import pytest
+
 from src.rag.embeddings import EmbeddingError, OpenRouterEmbedder, make_openrouter_client
 
 
@@ -72,3 +73,25 @@ def test_client_pointe_vers_openrouter_avec_reessais():
     client = make_openrouter_client("sk-test")
     assert str(client.base_url).startswith("https://openrouter.ai/api/v1")
     assert client.max_retries >= 2
+
+
+def test_vecteurs_de_dimensions_differentes_refuses():
+    class Heterogene(FakeClient):
+        def create(self, model, input, **kwargs):
+            reponse = super().create(model, input, **kwargs)
+            reponse.data[-1].embedding = [0.0]
+            return reponse
+
+    with pytest.raises(EmbeddingError, match="dimension"):
+        OpenRouterEmbedder(Heterogene(), "m/x").embed(["a", "b"])
+
+
+def test_dimension_changeante_entre_deux_lots_refusee():
+    class Derive(FakeClient):
+        def create(self, model, input, **kwargs):
+            reponse = super().create(model, input, **kwargs)
+            self.dim += 1
+            return reponse
+
+    with pytest.raises(EmbeddingError, match="dimension"):
+        OpenRouterEmbedder(Derive(), "m/x", batch_size=1).embed(["a", "b"])

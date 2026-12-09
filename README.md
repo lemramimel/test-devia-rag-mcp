@@ -27,7 +27,8 @@ uv run python -m src.ingest --rebuild    # repart d'un index vide
 ```
 
 La commande est idempotente : chaque chunk a un identifiant dérivé de son contenu (fichier, section,
-texte), donc relancer n'ajoute rien, ne recalcule que les chunks modifiés et supprime ceux qui ont disparu. Elle affiche
+texte), donc relancer n'ajoute rien, ne recalcule que les chunks dont le texte change (et leur voisin immédiat, à cause du
+chevauchement) et supprime ceux qui ont disparu. Elle affiche
 un résumé (documents, chunks nouveaux, inchangés, supprimés). `README.md` et `PIEGES.md` du corpus
 ne sont jamais indexés.
 

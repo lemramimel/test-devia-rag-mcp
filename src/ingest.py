@@ -120,6 +120,11 @@ def run_ingest(
                 echecs.append(str(exc))
                 continue
             if reconstruire:
+                if existants:
+                    log.warning(
+                        "reconstruction de l'index",
+                        extra={"previous": store.model, "model": modele},
+                    )
                 store.reset(modele, dim=len(vecteurs[0]))
             elif vecteurs and len(vecteurs[0]) != store.dimension:
                 raise IngestError(

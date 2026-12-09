@@ -34,6 +34,8 @@ class OpenRouterEmbedder:
         vecteurs: list[list[float]] = []
         for debut in range(0, len(texts), self._batch_size):
             vecteurs.extend(self._embed_batch(texts[debut : debut + self._batch_size]))
+        if len({len(v) for v in vecteurs}) > 1:
+            raise EmbeddingError(f"{self.model} : vecteurs de dimensions différentes")
         return vecteurs
 
     def _embed_batch(self, lot: list[str]) -> list[list[float]]:
