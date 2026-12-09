@@ -119,11 +119,14 @@ def test_theme_clair_et_sombre_avec_les_variables_du_design():
 
 
 def test_aucune_ressource_externe():
-    for nom in ("index.html", "style.css", "app.js"):
+    for nom in ("index.html", "app.js"):
         texte = (STATIC / nom).read_text(encoding="utf-8")
         externes = re.findall(r"https?://(?!www\.w3\.org/2000/svg)[^\s\"')]+", texte)
         assert externes == [], f"{nom} : {externes}"
-        assert "@import" not in texte
+    # Le CSS garde le bandeau de licence de Tailwind (un commentaire) : on vérifie les chargements.
+    css = (STATIC / "style.css").read_text(encoding="utf-8")
+    assert "@import" not in css
+    assert re.findall(r"url\(\s*[\"']?(?:https?:)?//", css) == []
 
 
 @pytest.mark.parametrize(

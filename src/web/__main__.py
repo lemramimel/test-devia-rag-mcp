@@ -1,5 +1,38 @@
-"""Lancement : `python -m src.web` (squelette)."""
+"""Lancement : `python -m src.web` sert la page de chat et l'API sur http://127.0.0.1:8000."""
+
+import argparse
+import sys
+from collections.abc import Callable, Sequence
+from typing import Any
+
+import uvicorn
+
+from src.config import ConfigError, load_settings
+from src.logging_setup import configure_logging
+from src.web.app import AgentFactory, create_app
 
 
-def main(argv=None, env_file=".env", serve=None):
-    raise NotImplementedError
+def main(
+    argv: Sequence[str] | None = None,
+    env_file: str | None = ".env",
+    serve: Callable[..., Any] = uvicorn.run,
+    agent_factory: AgentFactory | None = None,
+) -> int:
+    parser = argparse.ArgumentParser(prog="python -m src.web", description=__doc__.split("\n")[0])
+    parser.add_argument(
+        "--host", default="127.0.0.1", help="interface d'écoute (défaut : boucle locale)"
+    )
+    parser.add_argument("--port", type=int, default=8000)
+    args = parser.parse_args(argv)
+    try:
+        settings = load_settings(env_file=env_file)
+    except ConfigError as exc:
+        print(f"erreur : {exc}", file=sys.stderr)
+        return 2
+    configure_logging(settings.log_level)
+    serve(create_app(settings, agent_factory), host=args.host, port=args.port, log_config=None)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

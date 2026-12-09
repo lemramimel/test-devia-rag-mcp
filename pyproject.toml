@@ -10,6 +10,8 @@ dependencies = [
     "openai>=3.66.0",
     "pydantic-settings>=2.6",
     "qdrant-client>=1.20.0",
+    "starlette>=1.10.0",
+    "uvicorn>=0.56.0",
 ]
 
 [dependency-groups]
