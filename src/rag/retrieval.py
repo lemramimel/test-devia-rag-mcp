@@ -6,6 +6,7 @@ import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from src.rag.embeddings import Embedder, EmbeddingError
 from src.rag.errors import RagError
@@ -147,11 +148,16 @@ class Retriever:
     def close(self) -> None:
         self._store.close()
 
-    def search(self, question: str, top_k: int = 5) -> SearchResult:
+    def search(
+        self, question: str, top_k: int = 5, mode: Literal["hybrid", "dense"] = "hybrid"
+    ) -> SearchResult:
+        """`dense` ne classe que par similarité (sert à comparer avec la recherche hybride)."""
         if not question.strip():
             raise ValueError("la question est vide")
         if top_k < 1:
             raise ValueError("top_k doit être positif")
+        if mode not in ("hybrid", "dense"):
+            raise ValueError("mode inconnu : hybrid ou dense")
         try:
             vecteur = self._embedder.embed_query(question)
         except EmbeddingError as exc:
@@ -168,7 +174,10 @@ class Retriever:
             if s > 0
         }
         classement_lexical = sorted(lexicaux, key=lexicaux.__getitem__, reverse=True)[:candidats]
-        fusion = rrf_fuse([list(denses), classement_lexical])[:top_k]
+        if mode == "dense":
+            fusion = sorted(denses.items(), key=lambda kv: kv[1], reverse=True)[:top_k]
+        else:
+            fusion = rrf_fuse([list(denses), classement_lexical])[:top_k]
         hits = []
         for id_, score in fusion:
             payload = self._payloads.get(id_, {})

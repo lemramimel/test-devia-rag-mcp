@@ -36,3 +36,8 @@ extend-exclude = ["_bmad", ".claude", ".agents"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# Textes de questions et lignes de tableau Markdown : les couper nuirait à la lecture.
+"src/evaluation/dataset.py" = ["E501"]
+"src/evaluation/report.py" = ["E501"]
