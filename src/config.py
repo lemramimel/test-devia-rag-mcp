@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     chunk_overlap: int = Field(150, ge=0)
     # Similarité minimale (0 à 1, plus haut = plus proche) ; 0 désactive le seuil.
     retrieval_threshold: float = 0.35
+    # Nombre d'extraits fusionnés transmis au modèle.
+    retrieval_top_k: int = Field(5, ge=1)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
 
     @field_validator("openrouter_api_key")
