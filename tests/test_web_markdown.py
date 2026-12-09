@@ -168,7 +168,8 @@ def test_l_api_renvoie_les_blocs_en_plus_du_texte(monkeypatch):
 def test_la_page_construit_les_blocs_sans_html_brut():
     js = (STATIC / "app.js").read_text(encoding="utf-8")
     assert "blocks" in js and "createElement" in js
-    assert "javascript:" not in js
+    assert "innerHTML" not in js and "javascript:" not in js
+    assert "LIEN_SUR" in js  # le navigateur revalide les liens reçus
 
 
 # --- Mise en page : en-tête pleine largeur, défilement à droite, barre discrète ---------------
@@ -195,4 +196,74 @@ def test_barre_de_defilement_fine_et_discrete():
     assert "scrollbar-width:thin" in css.replace(" ", "")
     assert "scrollbar-color" in css
     js = (STATIC / "app.js").read_text(encoding="utf-8")
-    assert "scrollTop" in js
+    assert 'getElementById("defilement")' in js and "defilement.scrollTop" in js
+
+
+# --- Seconde relecture : listes, coût, fidélité --------------------------------------------
+
+
+def test_liste_numerotee_aeree_reste_une_seule_liste():
+    assert parse("1. a\n\n2. b\n\n3. c") == [
+        {"type": "ol", "items": [[t("a")], [t("b")], [t("c")]]}
+    ]
+
+
+def test_le_numero_de_depart_est_conserve():
+    assert parse("3. x\n4. y") == [{"type": "ol", "items": [[t("x")], [t("y")]], "start": 3}]
+
+
+def test_une_liste_a_puces_aeree_reste_une_seule_liste():
+    assert [b["type"] for b in parse("- a\n\n- b")] == ["ul"]
+
+
+def test_un_paragraphe_apres_une_ligne_vide_ferme_la_liste():
+    assert [b["type"] for b in parse("- a\n\nTexte\n\n- b")] == ["ul", "p", "ul"]
+
+
+def test_ligne_de_suite_dans_un_item():
+    assert parse("- a\n  suite") == [{"type": "ul", "items": [[t("a\nsuite")]]}]
+
+
+def test_une_ligne_de_suite_est_lue_comme_dans_un_paragraphe():
+    # Les marqueurs ne traversent pas les lignes : même lecture dans un item et un paragraphe.
+    assert parse("- **a\n  b**") == [{"type": "ul", "items": [[t("**a\nb**")]]}]
+    assert parse("**a\nb**") == [p(t("**a\nb**"))]
+
+
+def test_le_cout_reste_lineaire_sur_des_entrees_hostiles():
+    import time
+
+    for texte in (
+        "- a\n" + "  x\n" * 3000,
+        "- a\n" + "  *b\n" * 3000,
+        "- a\n" + "  b *\n" * 3000,
+        "[" * 100_000,
+    ):
+        debut = time.perf_counter()
+        parse(texte)
+        assert time.perf_counter() - debut < 0.25
+
+
+def test_une_reponse_trop_longue_est_signalee_pas_coupee_en_silence():
+    from src.web.markdown import MAX_BLOCS, MAX_CARACTERES, TRONQUE
+
+    for texte in ("x" * (MAX_CARACTERES + 1), "\n\n".join(["x"] * 2000)):
+        blocs = parse(texte)
+        assert len(blocs) <= MAX_BLOCS
+        assert blocs[-1] == p(t(TRONQUE))
+    assert TRONQUE not in json.dumps(parse("court"))
+
+
+@pytest.mark.parametrize("href", ["http://a.fr/\x00", "https://a.fr/\u202eevil", "http://a.fr/\n"])
+def test_caracteres_de_controle_et_bidi_refuses_dans_les_liens(href):
+    assert parse(f"[x]({href})")[0]["inline"][0]["t"] != "a"
+
+
+def test_la_page_gere_les_blocs_vides_ou_inconnus():
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    assert "blocs.length === 0" in js and "noeuds || []" in js
+
+
+def test_le_conteneur_de_defilement_est_accessible_au_clavier():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert re.search(r'<main id="defilement"[^>]*tabindex="0"[^>]*aria-label="Messages"', html)

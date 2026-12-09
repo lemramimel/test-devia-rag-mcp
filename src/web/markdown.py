@@ -10,19 +10,23 @@ from typing import Any
 
 MAX_BLOCS = 500
 MAX_LIGNES = 5000
+MAX_CARACTERES = 50_000
+TRONQUE = "(affichage tronqué : réponse trop longue)"
 
 _FENCE = re.compile(r"^\s*```")
 _PUCE = re.compile(r"^\s*[-*+]\s+(.*)$")
-_NUMERO = re.compile(r"^\s*\d{1,3}[.)]\s+(.*)$")
+_NUMERO = re.compile(r"^\s*(\d{1,3})[.)]\s+(.*)$")
 _TITRE = re.compile(r"^\s{0,3}#{1,6}\s+(.*)$")
 _SUITE = re.compile(r"^\s{2,}\S")
-_LIEN_SUR = re.compile(r"^(?:https?://|mailto:)[^\s<>\"']+$", re.IGNORECASE)
+_LIEN_SUR = re.compile(
+    r"(?:https?://|mailto:)[^\s<>\"'\x00-\x1f\u202a-\u202e\u2066-\u2069]+", re.IGNORECASE
+)
 
 # Un seul jeu de jetons, sans imbrication : le code d'abord, puis le gras, le lien, l'italique.
 _INLINE = re.compile(
     r"`(?P<code>[^`\n]+)`"
     r"|\*\*(?P<b>[^*\n]+?)\*\*"
-    r"|\[(?P<lien>[^\]\n]{1,300})\]\((?P<href>(?:[^()\s]|\([^()\s]*\)){1,2000})\)"
+    r"|\[(?P<lien>[^\[\]\n]{1,300})\]\((?P<href>(?:[^()\s]|\([^()\s]*\)){1,2000})\)"
     r"|(?<![\w*])\*(?P<i>[^\s*][^*\n]*?)(?<![\s*])\*(?![\w*])"
 )
 
@@ -38,7 +42,7 @@ def _inline(texte: str) -> list[dict[str, Any]]:
         elif m.group("b") is not None:
             noeuds.append({"t": "b", "v": m.group("b")})
         elif m.group("lien") is not None:
-            if _LIEN_SUR.match(m.group("href")):
+            if _LIEN_SUR.fullmatch(m.group("href")):
                 noeuds.append({"t": "a", "v": m.group("lien"), "href": m.group("href")})
             else:  # lien dangereux ou relatif : seul le libellé reste
                 noeuds.append({"t": "text", "v": m.group("lien")})
@@ -58,9 +62,13 @@ def _inline(texte: str) -> list[dict[str, Any]]:
 
 
 def parse(texte: str) -> list[dict[str, Any]]:
+    tronque = len(texte) > MAX_CARACTERES
+    lignes = texte[:MAX_CARACTERES].splitlines()
+    if len(lignes) > MAX_LIGNES:
+        lignes, tronque = lignes[:MAX_LIGNES], True
     blocs: list[dict[str, Any]] = []
     paragraphe: list[str] = []
-    liste: dict[str, Any] | None = None
+    liste: dict[str, Any] | None = None  # items : lignes brutes, analysées une fois à la fermeture
     code: list[str] | None = None
 
     def fermer_paragraphe() -> None:
@@ -68,8 +76,21 @@ def parse(texte: str) -> list[dict[str, Any]]:
             blocs.append({"type": "p", "inline": _inline("\n".join(paragraphe))})
             paragraphe.clear()
 
-    for ligne in texte.splitlines()[:MAX_LIGNES]:
-        if len(blocs) >= MAX_BLOCS:
+    def fermer_liste() -> None:
+        nonlocal liste
+        if liste is not None:
+            bloc: dict[str, Any] = {
+                "type": liste["type"],
+                "items": [_inline("\n".join(item)) for item in liste["items"]],
+            }
+            if liste["debut"] != 1:
+                bloc["start"] = liste["debut"]
+            blocs.append(bloc)
+            liste = None
+
+    for ligne in lignes:
+        if len(blocs) >= MAX_BLOCS - 1:
+            tronque = True
             break
         if code is not None:
             if _FENCE.match(ligne):
@@ -80,28 +101,27 @@ def parse(texte: str) -> list[dict[str, Any]]:
             continue
         if _FENCE.match(ligne):
             fermer_paragraphe()
-            liste = None
+            fermer_liste()
             code = []
             continue
         puce, numero = _PUCE.match(ligne), _NUMERO.match(ligne)
         if puce or numero:
             fermer_paragraphe()
             genre = "ul" if puce else "ol"
-            if liste is None or liste["type"] != genre:
-                liste = {"type": genre, "items": []}
-                blocs.append(liste)
-            liste["items"].append(_inline((puce or numero).group(1)))
+            if liste is not None and liste["type"] != genre:
+                fermer_liste()
+            if liste is None:
+                debut = int(numero.group(1)) if numero else 1
+                liste = {"type": genre, "items": [], "debut": debut}
+            liste["items"].append([puce.group(1) if puce else numero.group(2)])
             continue
         if liste is not None and _SUITE.match(ligne):  # suite d'un élément de liste
-            liste["items"][-1] = _inline(
-                _texte_brut(liste["items"][-1]) + " " + ligne.strip()
-            )
+            liste["items"][-1].append(ligne.strip())
             continue
         if not ligne.strip():
-            fermer_paragraphe()
-            liste = None
+            fermer_paragraphe()  # la liste reste ouverte : une ligne vide ne la coupe pas
             continue
-        liste = None
+        fermer_liste()
         if titre := _TITRE.match(ligne):
             fermer_paragraphe()
             blocs.append({"type": "h", "inline": _inline(titre.group(1))})
@@ -110,21 +130,8 @@ def parse(texte: str) -> list[dict[str, Any]]:
     if code is not None:
         blocs.append({"type": "code", "text": "\n".join(code)})
     fermer_paragraphe()
-    return blocs[:MAX_BLOCS]
-
-
-def _texte_brut(inline: list[dict[str, Any]]) -> str:
-    """Retransforme un élément en Markdown pour y ajouter sa ligne de suite."""
-    morceaux = []
-    for n in inline:
-        if n["t"] == "b":
-            morceaux.append(f"**{n['v']}**")
-        elif n["t"] == "i":
-            morceaux.append(f"*{n['v']}*")
-        elif n["t"] == "code":
-            morceaux.append(f"`{n['v']}`")
-        elif n["t"] == "a":
-            morceaux.append(f"[{n['v']}]({n['href']})")
-        else:
-            morceaux.append(n["v"])
-    return "".join(morceaux)
+    fermer_liste()
+    blocs = blocs[: MAX_BLOCS - 1]
+    if tronque:
+        blocs.append({"type": "p", "inline": [{"t": "text", "v": TRONQUE}]})
+    return blocs

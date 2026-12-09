@@ -216,7 +216,7 @@ def create_app(
         return JSONResponse(
             {
                 "answer": resultat.answer,
-                "blocks": parse_markdown(resultat.answer),
+                "blocks": await asyncio.to_thread(parse_markdown, resultat.answer),
                 "sources": _sources(resultat.trace),
                 "trace": _trace_publique(resultat.trace),
             }

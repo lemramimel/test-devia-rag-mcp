@@ -91,7 +91,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const LIEN_SUR = /^(https?:\/\/|mailto:)/i;
 
   function rendreInline(noeuds, parent) {
-    for (const n of noeuds) {
+    for (const n of noeuds || []) {
       if (n.t === "b" || n.t === "i" || n.t === "code") {
         const el = document.createElement(n.t === "b" ? "strong" : n.t === "i" ? "em" : "code");
         if (n.t === "code") el.className = "rounded bg-muted px-1 py-0.5 font-mono text-xs";
@@ -112,7 +112,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   function rendreBlocs(blocs, repli, conteneur) {
-    if (!Array.isArray(blocs)) {
+    if (!Array.isArray(blocs) || blocs.length === 0) {
       conteneur.classList.add("whitespace-pre-wrap");
       conteneur.textContent = repli;
       return;
@@ -122,7 +122,8 @@ document.addEventListener("DOMContentLoaded", () => {
         const liste = document.createElement(b.type);
         liste.className = "list-decimal space-y-1 pl-5";
         if (b.type === "ul") liste.className = "list-disc space-y-1 pl-5";
-        for (const item of b.items) {
+        if (b.type === "ol" && b.start) liste.start = b.start;
+        for (const item of b.items || []) {
           const li = document.createElement("li");
           rendreInline(item, li);
           liste.appendChild(li);
