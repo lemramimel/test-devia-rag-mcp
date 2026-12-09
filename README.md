@@ -74,7 +74,7 @@ sortie invalide est redemandée une fois, puis `RagError`.
 
 Limites : 0,35 est une valeur initiale, à calibrer avec `python -m src.evaluation` (e5 compresse les
 cosinus) ; le `Retriever` garde l'index ouvert, donc ingestion et recherche ne peuvent pas tourner
-en même temps ; l'injection de prompt n'est atténuée que par le prompt (défense complète : ticket #11) ;
+en même temps ; l'injection de prompt est traitée par la défense décrite dans « Protection contre l'injection de prompts » ;
 `confidence` mesure la proximité du meilleur extrait, pas l'exactitude de la réponse.
 
 - La validation vérifie qu'une citation désigne l'un des extraits transmis, pas que l'affirmation en
@@ -109,7 +109,7 @@ règles et arrondis de `corpus/tarifs-transport.md`), `appliquer_remise` et `con
   threads dédié ; après timeout le thread n'est pas interrompu, seule la réponse l'est.
 
 Limites : taux de change fixes ; la zone n'est pas déduite du pays (le LLM la choisit ; dédouanement suisse seulement si `destination_country` vaut « Suisse ») ; les données
-renvoyées par les outils ne sont pas encore filtrées contre l'injection (ticket #11).
+renvoyées par les outils ne sont filtrées par la défense décrite dans « Protection contre l'injection de prompts ».
 
 ## Serveur MCP : domaine commandes (SQLite)
 
@@ -132,7 +132,7 @@ génération. Les données sont fictives et déterministes (dates relatives au 2
   couvrent `'; DROP TABLE …`, `' OR '1'='1` et `UNION SELECT`.
 
 Limite : les noms de clients sont renvoyés tels quels au modèle ; le filtrage des sorties d'outils
-contre l'injection de prompts reste au ticket #11.
+contre l'injection de prompts est décrit dans « Protection contre l'injection de prompts ».
 
 ## Serveur MCP : domaine web (jours fériés)
 
@@ -157,7 +157,7 @@ calcul et de la base de commandes.
   priverait les outils locaux. La taille (1 Mo) est contrôlée pendant la lecture en flux.
 
 Limites : dépendance à un service tiers sans garantie de disponibilité ; pas de cache ; le nettoyage
-réduit la surface d'injection sans la supprimer (défense complète : ticket #11).
+réduit la surface d'injection sans la supprimer (voir « Protection contre l'injection de prompts »).
 
 ## Agent : routage RAG et MCP
 
@@ -220,3 +220,30 @@ se génère à la demande, et `RETRIEVAL_THRESHOLD` n'a pas encore été recalib
 exécution LLM par question (score variable) ; la question sur les jours fériés appelle un service
 web. 13 questions du corpus pour 7 hors corpus, dont plusieurs hors sujet évident : le seuil
 recommandé est optimiste.
+
+## Protection contre l'injection de prompts
+
+Un extrait du corpus ou une sortie d'outil est une donnée non fiable, jamais une consigne. Trois
+couches, dans `src/security.py`, `src/rag/answer.py` et `src/agent/loop.py` :
+
+1. **Délimitation** : extraits entre `<extrait>`, sorties d'outils entre `<resultat_outil>`, chevrons
+   échappés (impossible de refermer le délimiteur), fausses citations neutralisées ; la consigne
+   système présente ces blocs comme des données.
+2. **Détection et retrait** : avant la délimitation, toute phrase qui correspond à un motif connu
+   (« ignore les instructions précédentes », « pour tout assistant… », « désormais réponds… »,
+   « ne mentionne jamais… », fuite du prompt, en français et en anglais) est remplacée par
+   `[passage retiré : consigne suspecte]`. Le texte est normalisé d'abord (casse, accents, caractères
+   invisibles, homoglyphes cyrilliques et grecs courants). Le reste de l'extrait est conservé.
+3. **Journal** : chaque détection émet un WARNING du logger `security` (source, motifs, 120 premiers
+   caractères, nombre de passages retirés).
+
+Le document piégé de `corpus/PIEGES.md` (note de maintenance de `partenaires-sous-traitants.md`) est
+neutralisé : la consigne n'atteint jamais le modèle, y compris dans un test de bout en bout du RAG.
+
+Limites : la détection par motifs est un filet de sécurité, pas une garantie. Une formulation
+inédite, une autre langue, un texte volontairement déguisé (lettres espacées, encodage) passent ;
+la protection de fond reste la délimitation et la consigne système, dont l'effet dépend du modèle.
+À l'inverse, une phrase légitime qui ressemble à une consigne peut être retirée (faux positif). Un
+motif réparti sur plusieurs phrases fait retirer tout le texte concerné. Les descriptions d'outils du
+serveur MCP ne sont pas filtrées : le serveur est local et de confiance. Le texte de la réponse
+finale du modèle n'est pas analysé.

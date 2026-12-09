@@ -13,6 +13,7 @@ import openai
 
 from src.agent.tools import ToolError, Toolset
 from src.rag.errors import RagError
+from src.security import neutralize
 
 log = logging.getLogger("agent")
 
@@ -255,7 +256,9 @@ class Agent:
                 log.exception("rappel de trace en erreur")
         if erreur is not None:
             resultat = f"Erreur de l'outil {nom} : {erreur}"
-        # Donnée non fiable : chevrons échappés, donc impossible de refermer le délimiteur.
+        # Donnée non fiable : consignes suspectes retirées (et journalisées), chevrons échappés,
+        # donc impossible de refermer le délimiteur.
+        resultat = neutralize(resultat, source=f"outil:{nom}")
         resultat = resultat.replace("<", "&lt;").replace(">", "&gt;")
         if len(resultat) > self._max_result_chars:
             resultat = (
