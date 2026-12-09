@@ -9,6 +9,7 @@ import hashlib
 import logging
 import sys
 import uuid
+from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,7 +23,7 @@ from src.rag.embeddings import (
     OpenRouterEmbedder,
     make_openrouter_client,
 )
-from src.rag.store import VectorStore
+from src.rag.store import IndexLockedError, VectorStore
 
 log = logging.getLogger(__name__)
 
@@ -42,11 +43,34 @@ class IngestReport:
     rebuilt: bool
 
 
-def chunk_id(chunk: Chunk) -> str:
-    """Identifiant stable : change si le fichier, la section, le rang ou le texte change."""
+def chunk_id(chunk: Chunk, occurrence: int = 0) -> str:
+    """Identifiant stable, fondé sur le contenu : fichier, section et texte.
+
+    Le rang du chunk n'y entre pas : insérer un paragraphe en tête d'un fichier ne doit pas
+    invalider les chunks suivants. `occurrence` départage deux chunks strictement identiques.
+    """
     contenu = hashlib.sha256(chunk.text.encode("utf-8")).hexdigest()
-    cle = "|".join([chunk.file, chunk.section, str(chunk.index), contenu])
+    cle = "|".join([chunk.file, chunk.section, contenu, str(occurrence)])
     return str(uuid.uuid5(uuid.NAMESPACE_URL, cle))
+
+
+def _payload(chunk: Chunk) -> dict:
+    return {
+        "file": chunk.file,
+        "section": chunk.section,
+        "chunk": chunk.index,
+        "text": chunk.text,
+    }
+
+
+def _indexer_par_id(chunks: Sequence[Chunk]) -> dict[str, Chunk]:
+    vus: Counter[tuple[str, str, str]] = Counter()
+    items: dict[str, Chunk] = {}
+    for c in chunks:
+        cle = (c.file, c.section, c.text)
+        items[chunk_id(c, vus[cle])] = c
+        vus[cle] += 1
+    return items
 
 
 def run_ingest(
@@ -56,27 +80,36 @@ def run_ingest(
     embedder_factory: Callable[[str], Embedder],
     max_chars: int = 1000,
     overlap: int = 150,
+    rebuild: bool = False,
 ) -> IngestReport:
     """Met l'index à jour. `models` : modèle principal puis modèles de repli, par ordre.
 
-    Rien n'est écrit tant que les embeddings ne sont pas tous calculés : un échec laisse
-    l'index intact. Un index déjà construit avec l'un des `models` continue de l'utiliser ;
-    on ne bascule jamais d'un modèle à l'autre sur une panne passagère.
+    Les embeddings sont tous calculés avant la première écriture : un échec à ce stade laisse
+    l'index intact. Pendant l'écriture, une interruption laisse un index partiel que la
+    prochaine exécution complète. Un index déjà construit avec l'un des `models` continue de
+    l'utiliser ; on ne bascule jamais sur une panne passagère. `rebuild` repart de zéro, ce qui
+    permet de revenir au modèle principal.
     """
     try:
         chunks = chunk_corpus(corpus_dir, max_chars, overlap)
     except (FileNotFoundError, ValueError) as exc:
         raise IngestError(str(exc)) from exc
-    items = {chunk_id(c): c for c in chunks}
+    items = _indexer_par_id(chunks)
+    if not items:
+        raise IngestError(f"aucun contenu à indexer dans {corpus_dir}")
 
-    with VectorStore(index_dir) as store:
-        existants = store.ids()
-        modele_actuel = store.model
+    try:
+        store = VectorStore(index_dir)
+    except IndexLockedError as exc:
+        raise IngestError(str(exc)) from exc
+    with store:
+        existants = store.records()
+        modele_actuel = None if rebuild else store.model
         candidats = [modele_actuel] if modele_actuel in models else list(models)
         echecs: list[str] = []
         for modele in candidats:
             reconstruire = modele_actuel != modele
-            conserves = set() if reconstruire else existants
+            conserves = set() if reconstruire else set(existants)
             nouveaux = [i for i in items if i not in conserves]
             try:
                 vecteurs = embedder_factory(modele).embed(
@@ -88,20 +121,18 @@ def run_ingest(
                 continue
             if reconstruire:
                 store.reset(modele, dim=len(vecteurs[0]))
-            store.upsert(
-                (
-                    i,
-                    vec,
-                    {
-                        "file": items[i].file,
-                        "section": items[i].section,
-                        "chunk": items[i].index,
-                        "text": items[i].text,
-                    },
+            elif vecteurs and len(vecteurs[0]) != store.dimension:
+                raise IngestError(
+                    f"{modele} renvoie des vecteurs de dimension {len(vecteurs[0])}, "
+                    f"l'index en attend {store.dimension} : relancer avec --rebuild"
                 )
-                for i, vec in zip(nouveaux, vecteurs, strict=True)
+            store.upsert(
+                (i, vec, _payload(items[i])) for i, vec in zip(nouveaux, vecteurs, strict=True)
             )
-            obsoletes = existants - set(items)
+            for i in conserves & set(items):  # le rang d'un chunk inchangé a pu bouger
+                if existants[i] != _payload(items[i]):
+                    store.set_payload(i, _payload(items[i]))
+            obsoletes = set(existants) - set(items)
             store.delete(obsoletes)
             return IngestReport(
                 files=len({c.file for c in chunks}),
@@ -110,7 +141,7 @@ def run_ingest(
                 unchanged=len(items) - len(nouveaux),
                 removed=len(existants) if reconstruire else len(obsoletes),
                 model=modele,
-                rebuilt=reconstruire and modele_actuel is not None,
+                rebuilt=reconstruire and bool(existants),
             )
     raise IngestError("échec des embeddings avec tous les modèles : " + " ; ".join(echecs))
 
@@ -125,6 +156,11 @@ def main(
     )
     parser.add_argument("--corpus", help="dossier des documents (défaut : CORPUS_DIR)")
     parser.add_argument("--index", help="dossier de l'index (défaut : INDEX_DIR)")
+    parser.add_argument(
+        "--rebuild",
+        action="store_true",
+        help="repart d'un index vide, avec le modèle principal si disponible",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -151,13 +187,17 @@ def main(
                 embedder_factory,
                 settings.chunk_max_chars,
                 settings.chunk_overlap,
+                rebuild=args.rebuild,
             )
         except IngestError as exc:
             print(f"erreur : {exc}", file=sys.stderr)
             return 1
 
     if rapport.model != modeles[0]:
-        print(f"attention : modèle de repli utilisé ({rapport.model})")
+        print(
+            f"attention : l'index utilise le modèle de repli {rapport.model} ; "
+            f"relancer avec --rebuild pour passer à {modeles[0]}"
+        )
     print(f"Index à jour avec {rapport.model}" + (" (reconstruit)" if rapport.rebuilt else ""))
     print(
         f"  {rapport.files} documents, {rapport.chunks} chunks : {rapport.added} nouveaux, "

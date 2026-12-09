@@ -151,7 +151,8 @@ def test_vrai_corpus_tous_les_documents_sont_decoupes():
     attendus = {p.name for p in CORPUS.glob("*.md")} - EXCLUDED_FILES
     assert fichiers == attendus
     assert all(isinstance(c, Chunk) and len(c.text) <= 1000 for c in chunks)
-    assert all("›" in c.section or c.section for c in chunks)
+    assert all(c.section for c in chunks)
+    assert all(c.index >= 0 for c in chunks)
 
 
 def test_vrai_corpus_la_grille_tarifaire_n_est_pas_coupee():
@@ -160,3 +161,61 @@ def test_vrai_corpus_la_grille_tarifaire_n_est_pas_coupee():
     assert len(grille) == 1
     assert "jusqu'à 5 kg" in grille[0].text
     assert "plus de 30 kg, jusqu'à 50 kg" in grille[0].text
+
+
+@pytest.mark.parametrize(
+    "bloc",
+    [
+        "| " + "a " * 60 + "|",  # ligne unique plus longue que le maximum
+        "| " + "titre " * 40 + "|\n|---|---|",  # en-tête plus long que le maximum
+        "| A | B |\n|---|---|",  # en-tête seul
+    ],
+)
+def test_tableaux_degeneres_ne_perdent_aucun_texte(bloc):
+    chunks = chunk_markdown("t.md", f"# T\n\n## S\n\n{bloc}\n", max_chars=100, overlap=0)
+    assert chunks, "le contenu ne doit pas disparaître"
+    assert all(len(c.text) <= 100 for c in chunks)
+    corps = " ".join(c.text for c in chunks)
+    assert all(mot in corps for mot in bloc.split())
+
+
+def test_aucun_texte_perdu_sur_des_documents_aleatoires():
+    import random
+
+    hasard = random.Random(7)
+    mots = ["colis", "zone", "tarif", "|", "5,00", "€", "livraison", "x" * 25]
+    for _ in range(300):
+        blocs = []
+        for _ in range(hasard.randint(1, 5)):
+            if hasard.random() < 0.4:
+                lignes = [
+                    " | ".join(hasard.choices(mots, k=3)) for _ in range(hasard.randint(1, 8))
+                ]
+                blocs.append(
+                    "| H1 | H2 |\n|---|---|\n" + "\n".join(f"| {ligne} |" for ligne in lignes)
+                )
+            else:
+                blocs.append(" ".join(hasard.choices(mots, k=hasard.randint(1, 60))))
+        source = "\n\n".join(blocs)
+        max_chars = hasard.randint(60, 200)
+        chunks = chunk_markdown(
+            "r.md", f"# T\n\n## S\n\n{source}\n", max_chars, hasard.randint(0, 40)
+        )
+        assert all(len(c.text) <= max_chars for c in chunks)
+        corps = "\n".join(c.text for c in chunks)
+        manquants = [m for m in set(source.split()) if m not in corps]
+        assert not manquants, (source, manquants)
+
+
+def test_une_cloture_de_code_ne_se_ferme_qu_avec_son_propre_marqueur():
+    texte = "# T\n\n## A\n\n```\n~~~\n# pas un titre\n```\n\n## B\n\nTexte B.\n"
+    sections = {c.section for c in chunk_markdown("c.md", texte)}
+    assert "T › B" in sections
+    assert not any("pas un titre" in s for s in sections)
+
+
+def test_exclusion_insensible_a_la_casse(tmp_path):
+    (tmp_path / "readme.md").write_text("# R\n\nMeta.\n")
+    (tmp_path / "Pieges.MD").write_text("# P\n\nMeta.\n")
+    (tmp_path / "doc.md").write_text(DOC)
+    assert {c.file for c in chunk_corpus(tmp_path)} == {"doc.md"}

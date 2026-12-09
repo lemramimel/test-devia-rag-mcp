@@ -1,4 +1,5 @@
 import pytest
+
 from src.rag.store import VectorStore
 
 
@@ -60,3 +61,50 @@ def test_reset_vide_l_index_et_change_de_modele(tmp_path):
 def test_upsert_sans_reset_prealable_refuse(tmp_path):
     with VectorStore(tmp_path / "idx") as store, pytest.raises(RuntimeError, match="reset"):
         store.upsert([_item(1)])
+
+
+def test_collection_absente_malgre_les_meta_index_considere_vide(tmp_path):
+    import shutil
+
+    with VectorStore(tmp_path / "idx") as store:
+        store.reset("m/x", dim=3)
+        store.upsert([_item(1)])
+    shutil.rmtree(tmp_path / "idx" / "qdrant")
+    with VectorStore(tmp_path / "idx") as store:
+        assert store.model is None
+        assert store.count() == 0
+
+
+def test_meta_corrompu_traite_comme_absent(tmp_path):
+    with VectorStore(tmp_path / "idx") as store:
+        store.reset("m/x", dim=3)
+    (tmp_path / "idx" / "meta.json").write_text("{pas du json")
+    with VectorStore(tmp_path / "idx") as store:
+        assert store.model is None
+
+
+def test_dimension_incoherente_entre_meta_et_collection_traitee_comme_absente(tmp_path):
+    import json
+
+    with VectorStore(tmp_path / "idx") as store:
+        store.reset("m/x", dim=3)
+    meta = tmp_path / "idx" / "meta.json"
+    meta.write_text(json.dumps({"embedding_model": "m/x", "dimension": 7}))
+    with VectorStore(tmp_path / "idx") as store:
+        assert store.model is None
+
+
+def test_dossier_deja_ouvert_leve_une_erreur_claire(tmp_path):
+    from src.rag.store import IndexLockedError
+
+    with VectorStore(tmp_path / "idx"), pytest.raises(IndexLockedError, match="idx"):
+        VectorStore(tmp_path / "idx")
+
+
+def test_enregistrements_et_mise_a_jour_de_payload(tmp_path):
+    with VectorStore(tmp_path / "idx") as store:
+        store.reset("m/x", dim=3)
+        store.upsert([_item(1)])
+        store.set_payload(_item(1)[0], {"file": "f1.md", "n": 99})
+        assert store.records() == {_item(1)[0]: {"file": "f1.md", "n": 99}}
+        assert store.dimension == 3

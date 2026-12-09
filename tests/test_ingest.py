@@ -1,8 +1,8 @@
 import pytest
+
 from src.ingest import IngestError, chunk_id, main, run_ingest
 from src.rag.chunking import chunk_corpus
 from src.rag.store import VectorStore
-
 from tests.conftest import FakeEmbedder
 
 DOC_A = """# Alpha
@@ -193,3 +193,106 @@ def test_cli_corpus_absent_code_de_sortie_non_nul(tmp_path, index, monkeypatch, 
     )
     assert code == 1
     assert "corpus" in capsys.readouterr().err
+
+
+def test_inserer_une_section_en_tete_ne_recalcule_que_la_nouvelle(corpus, index):
+    emb = FakeEmbedder("primary")
+    _ingest(corpus, index, {"primary": emb})
+    nouveau = DOC_A.replace(
+        "## Livraison", "## Contacts\n\nÉcrire au service client.\n\n## Livraison"
+    )
+    (corpus / "alpha.md").write_text(nouveau, encoding="utf-8")
+    emb.calls.clear()
+    rapport = _ingest(corpus, index, {"primary": emb})
+    assert emb.texts_embedded == 1
+    assert rapport.added == 1 and rapport.removed == 0
+    attendus = {(c.file, c.section): c.index for c in chunk_corpus(corpus)}
+    with VectorStore(index) as store:
+        reels = {(p["file"], p["section"]): p["chunk"] for p in store.payloads()}
+    assert reels == attendus, "les numéros de chunk des chunks inchangés sont remis à jour"
+
+
+def test_deux_chunks_identiques_gardent_deux_points(corpus, index):
+    (corpus / "gamma.md").write_text(
+        "# G\n\n## S\n\nMême texte.\n\n## S\n\nMême texte.\n", encoding="utf-8"
+    )
+    rapport = _ingest(corpus, index, {"primary": FakeEmbedder("primary")})
+    with VectorStore(index) as store:
+        assert store.count() == rapport.chunks == len(chunk_corpus(corpus))
+
+
+def test_corpus_sans_contenu_erreur_claire_et_index_intact(corpus, index):
+    emb = {"primary": FakeEmbedder("primary")}
+    _ingest(corpus, index, emb)
+    for f in ("alpha.md", "beta.md"):
+        (corpus / f).write_text("   \n\n", encoding="utf-8")
+    with pytest.raises(IngestError, match="aucun contenu"):
+        _ingest(corpus, index, emb)
+    with VectorStore(index) as store:
+        assert store.count() > 0
+
+
+def test_index_orphelin_sans_collection_est_reconstruit(corpus, index):
+    import shutil
+
+    emb = FakeEmbedder("primary")
+    _ingest(corpus, index, {"primary": emb})
+    shutil.rmtree(index / "qdrant")
+    rapport = _ingest(corpus, index, {"primary": emb})
+    assert rapport.added == rapport.chunks
+
+
+def test_dimension_differente_pour_le_meme_modele_erreur_claire(corpus, index):
+    _ingest(corpus, index, {"primary": FakeEmbedder("primary", dim=8)})
+    (corpus / "gamma.md").write_text("# G\n\n## S\n\nNouveau.\n", encoding="utf-8")
+    with pytest.raises(IngestError, match="--rebuild"):
+        _ingest(corpus, index, {"primary": FakeEmbedder("primary", dim=4)})
+
+
+def test_rebuild_force_la_reconstruction_et_autorise_le_retour_au_modele_principal(corpus, index):
+    _ingest(
+        corpus,
+        index,
+        {"primary": FakeEmbedder("primary", fail=True), "repli": FakeEmbedder("repli")},
+        models=("primary", "repli"),
+    )
+    with VectorStore(index) as store:
+        assert store.model == "repli"
+    rapport = run_ingest(
+        corpus,
+        index,
+        ("primary", "repli"),
+        lambda m: FakeEmbedder(m),
+        rebuild=True,
+    )
+    assert rapport.model == "primary" and rapport.rebuilt is True
+
+
+def test_dossier_d_index_verrouille_erreur_claire(corpus, index):
+    with VectorStore(index), pytest.raises(IngestError, match="verrouill"):
+        _ingest(corpus, index, {"primary": FakeEmbedder("primary")})
+
+
+def test_cli_rebuild_et_avertissement_repli(corpus, index, monkeypatch, capsys):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    monkeypatch.setenv("EMBEDDING_MODEL", "principal/x")
+    monkeypatch.setenv("EMBEDDING_FALLBACK_MODEL", "repli/y")
+    embedders = {
+        "principal/x": FakeEmbedder("principal/x", fail=True),
+        "repli/y": FakeEmbedder("repli/y"),
+    }
+    code = main(
+        ["--corpus", str(corpus), "--index", str(index)],
+        embedder_factory=lambda m: embedders[m],
+        env_file=None,
+    )
+    sortie = capsys.readouterr().out
+    assert code == 0 and "repli/y" in sortie and "--rebuild" in sortie
+    embedders["principal/x"].fail = False
+    code = main(
+        ["--corpus", str(corpus), "--index", str(index), "--rebuild"],
+        embedder_factory=lambda m: embedders[m],
+        env_file=None,
+    )
+    sortie = capsys.readouterr().out
+    assert code == 0 and "principal/x" in sortie and "--rebuild" not in sortie

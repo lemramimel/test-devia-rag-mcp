@@ -22,11 +22,12 @@ produit un message qui cite son nom.
 ## Ingestion du corpus (RAG)
 
 ```bash
-uv run python -m src.ingest      # découpe, vectorise (OpenRouter) et indexe corpus/
+uv run python -m src.ingest              # découpe, vectorise (OpenRouter) et indexe corpus/
+uv run python -m src.ingest --rebuild    # repart d'un index vide
 ```
 
-La commande est idempotente : chaque chunk a un identifiant dérivé de son contenu, donc relancer
-n'ajoute rien, ne recalcule que les chunks modifiés et supprime ceux qui ont disparu. Elle affiche
+La commande est idempotente : chaque chunk a un identifiant dérivé de son contenu (fichier, section,
+texte), donc relancer n'ajoute rien, ne recalcule que les chunks modifiés et supprime ceux qui ont disparu. Elle affiche
 un résumé (documents, chunks nouveaux, inchangés, supprimés). `README.md` et `PIEGES.md` du corpus
 ne sont jamais indexés.
 
@@ -46,7 +47,13 @@ ne sont jamais indexés.
 ### Limites connues
 
 - Le mode embarqué verrouille le dossier : un seul processus à la fois l'ouvre.
-- Pour repartir de zéro, supprimer `data/index/`.
+- Les embeddings sont tous calculés avant la première écriture : une panne du fournisseur laisse
+  l'index intact. Une interruption pendant l'écriture laisse un index partiel, complété à la
+  relance (`--rebuild` pour repartir de zéro).
+- Un index créé avec le modèle de repli (panne au premier lancement) le garde ; `--rebuild`
+  permet de revenir au modèle principal.
+- Les préfixes propres à certains modèles (`passage:` / `query:` pour e5, instruction de requête
+  pour qwen3) ne sont pas appliqués : à traiter avec la recherche, qui doit les utiliser des deux côtés.
 - Une vingtaine de chunks sont très courts (lignes de version, sections d'une phrase) ; leur effet sur
   le retrieval sera mesuré avec le script d'évaluation.
 

@@ -5,8 +5,13 @@ from src.config import ConfigError, load_settings
 
 @pytest.fixture(autouse=True)
 def _env_propre(monkeypatch):
-    for nom in ("OPENROUTER_API_KEY", "OPENROUTER_MODEL", "EMBEDDING_MODEL",
-                "RETRIEVAL_THRESHOLD", "LOG_LEVEL"):
+    for nom in (
+        "OPENROUTER_API_KEY",
+        "OPENROUTER_MODEL",
+        "EMBEDDING_MODEL",
+        "RETRIEVAL_THRESHOLD",
+        "LOG_LEVEL",
+    ):
         monkeypatch.delenv(nom, raising=False)
 
 

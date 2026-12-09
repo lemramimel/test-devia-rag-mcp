@@ -54,7 +54,12 @@ def chunk_corpus(
     corpus_dir = Path(corpus_dir)
     if not corpus_dir.is_dir():
         raise FileNotFoundError(f"corpus introuvable : {corpus_dir}")
-    fichiers = sorted(p for p in corpus_dir.glob("*.md") if p.name not in exclude)
+    exclus = {nom.lower() for nom in exclude}
+    fichiers = sorted(
+        p
+        for p in corpus_dir.iterdir()
+        if p.suffix.lower() == ".md" and p.is_file() and p.name.lower() not in exclus
+    )
     if not fichiers:
         raise ValueError(f"aucun document Markdown à indexer dans {corpus_dir}")
     chunks: list[Chunk] = []
@@ -71,7 +76,7 @@ def _sections(file: str, markdown: str) -> list[tuple[str, str]]:
     pile: list[tuple[int, str]] = []
     label = Path(file).stem
     lignes: list[str] = []
-    dans_code = False
+    cloture: str | None = None  # marqueur de la clôture de code ouverte, le cas échéant
 
     def clore() -> None:
         corps = "\n".join(lignes).strip()
@@ -80,9 +85,12 @@ def _sections(file: str, markdown: str) -> list[tuple[str, str]]:
         lignes.clear()
 
     for ligne in markdown.splitlines():
-        if _FENCE.match(ligne):
-            dans_code = not dans_code
-        titre = None if dans_code else _HEADING.match(ligne)
+        marqueur = _FENCE.match(ligne)
+        if marqueur and cloture is None:
+            cloture = marqueur.group(1)
+        elif marqueur and marqueur.group(1) == cloture:
+            cloture = None
+        titre = None if cloture else _HEADING.match(ligne)
         if titre:
             clore()
             niveau = len(titre.group(1))
@@ -113,6 +121,8 @@ def _split_table(block: str, max_chars: int) -> list[str]:
     lignes = block.splitlines()
     entete = lignes[:2] if len(lignes) > 1 and _TABLE_SEPARATOR.match(lignes[1]) else lignes[:1]
     prefixe = "\n".join(entete)
+    if len(prefixe) + 1 >= max_chars or len(lignes) <= len(entete):
+        return _split_text(block, max_chars)  # en-tête trop grand ou sans lignes : rien à répéter
     parts: list[str] = []
     courant = prefixe
     for ligne in lignes[len(entete) :]:

@@ -13,6 +13,10 @@ _LOT = 64
 Item = tuple[str, list[float], dict]
 
 
+class IndexLockedError(RuntimeError):
+    """Le dossier de l'index est déjà ouvert par un autre processus (mode embarqué)."""
+
+
 class VectorStore:
     """Collection unique ; le modèle d'embeddings utilisé est mémorisé dans `meta.json`.
 
@@ -24,7 +28,14 @@ class VectorStore:
         self._dir.mkdir(parents=True, exist_ok=True)
         self._collection = collection
         self._meta_path = self._dir / "meta.json"
-        self._client = QdrantClient(path=str(self._dir / "qdrant"))
+        try:
+            self._client = QdrantClient(path=str(self._dir / "qdrant"))
+        except RuntimeError as exc:
+            if "already accessed" in str(exc):
+                raise IndexLockedError(
+                    f"index verrouillé : {self._dir} est ouvert par un autre processus"
+                ) from exc
+            raise
 
     def __enter__(self) -> "VectorStore":
         return self
@@ -35,14 +46,36 @@ class VectorStore:
     def close(self) -> None:
         self._client.close()
 
+    def _meta(self) -> dict | None:
+        """Métadonnées de l'index, ou None s'il est absent, corrompu ou incohérent."""
+        try:
+            meta = json.loads(self._meta_path.read_text(encoding="utf-8"))
+            if not self._client.collection_exists(self._collection):
+                return None
+            vecteurs = self._client.get_collection(self._collection).config.params.vectors
+            if getattr(vecteurs, "size", None) != meta["dimension"]:
+                return None
+            return meta if meta.get("embedding_model") else None
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
     @property
     def model(self) -> str | None:
-        if not self._meta_path.is_file():
-            return None
-        return json.loads(self._meta_path.read_text(encoding="utf-8")).get("embedding_model")
+        meta = self._meta()
+        return meta["embedding_model"] if meta else None
+
+    @property
+    def dimension(self) -> int | None:
+        meta = self._meta()
+        return meta["dimension"] if meta else None
 
     def reset(self, model: str, dim: int) -> None:
-        """Repart d'un index vide : les vecteurs de modèles différents sont incomparables."""
+        """Repart d'un index vide : les vecteurs de modèles différents sont incomparables.
+
+        Les métadonnées sont écrites en dernier : une interruption laisse un index sans modèle,
+        reconstruit entièrement à la prochaine exécution.
+        """
+        self._meta_path.unlink(missing_ok=True)
         if self._client.collection_exists(self._collection):
             self._client.delete_collection(self._collection)
         self._client.create_collection(
@@ -71,8 +104,14 @@ class VectorStore:
             return 0
         return self._client.count(self._collection, exact=True).count
 
+    def set_payload(self, id: str, payload: dict) -> None:
+        self._client.set_payload(self._collection, payload=payload, points=[id])
+
     def ids(self) -> set[str]:
         return {str(r.id) for r in self._scroll(with_payload=False)}
+
+    def records(self) -> dict[str, dict]:
+        return {str(r.id): r.payload or {} for r in self._scroll(with_payload=True)}
 
     def payloads(self) -> list[dict]:
         return [r.payload or {} for r in self._scroll(with_payload=True)]
