@@ -16,7 +16,7 @@ from pathlib import Path
 
 from src.config import ConfigError, load_settings
 from src.logging_setup import configure_logging, request_context
-from src.rag.chunking import Chunk, chunk_corpus
+from src.rag.chunking import Chunk, Skipped, chunk_corpus_detail
 from src.rag.embeddings import (
     Embedder,
     EmbeddingError,
@@ -41,6 +41,7 @@ class IngestReport:
     removed: int
     model: str
     rebuilt: bool
+    skipped: tuple[Skipped, ...] = ()
 
 
 def chunk_id(chunk: Chunk, occurrence: int = 0) -> str:
@@ -91,9 +92,10 @@ def run_ingest(
     permet de revenir au modèle principal.
     """
     try:
-        chunks = chunk_corpus(corpus_dir, max_chars, overlap)
+        decoupe = chunk_corpus_detail(corpus_dir, max_chars, overlap)
     except (FileNotFoundError, ValueError) as exc:
         raise IngestError(str(exc)) from exc
+    chunks = decoupe.chunks
     items = _indexer_par_id(chunks)
     if not items:
         raise IngestError(f"aucun contenu à indexer dans {corpus_dir}")
@@ -147,6 +149,7 @@ def run_ingest(
                 removed=len(existants) if reconstruire else len(obsoletes),
                 model=modele,
                 rebuilt=reconstruire and bool(existants),
+                skipped=decoupe.skipped,
             )
     raise IngestError("échec des embeddings avec tous les modèles : " + " ; ".join(echecs))
 
@@ -208,6 +211,8 @@ def main(
         f"  {rapport.files} documents, {rapport.chunks} chunks : {rapport.added} nouveaux, "
         f"{rapport.unchanged} inchangés, {rapport.removed} supprimés"
     )
+    for ignore in rapport.skipped:
+        print(f"  ignoré : {ignore.file} ({ignore.reason})")
     print(f"  index : {index_dir}")
     return 0
 

@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pytest
 from pypdf import PdfWriter
-from src.rag.loaders import SUPPORTED_SUFFIXES, DocumentError, load_sections
 
 from src.ingest import main, run_ingest
 from src.rag import loaders
 from src.rag.chunking import chunk_corpus, chunk_corpus_detail, chunk_markdown
+from src.rag.loaders import SUPPORTED_SUFFIXES, DocumentError, load_sections
 from src.rag.store import VectorStore
 from tests.conftest import FakeEmbedder
 
@@ -23,7 +23,10 @@ CORPUS = Path(__file__).resolve().parents[1] / "corpus"
 def make_docx(corps: str, styles: str | None = None) -> bytes:
     """Un .docx minimal : `corps` est le contenu de <w:body>."""
     ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
-    document = f'<?xml version="1.0" encoding="UTF-8"?><w:document {ns}><w:body>{corps}</w:body></w:document>'
+    document = (
+        f'<?xml version="1.0" encoding="UTF-8"?><w:document {ns}>'
+        f"<w:body>{corps}</w:body></w:document>"
+    )
     sortie = io.BytesIO()
     with zipfile.ZipFile(sortie, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml", "<Types/>")
@@ -81,7 +84,9 @@ def make_pdf(pages: list[str], signets=None, mot_de_passe: str | None = None) ->
     writer = PdfWriter(clone_from=io.BytesIO(bytes(brut)))
     parents: dict[int, object] = {}
     for niveau, titre, page in signets or []:
-        parents[niveau] = writer.add_outline_item(titre, page, parent=parents.get(niveau - 1))
+        parents[niveau] = writer.add_outline_item(
+            title=titre, page_number=page, parent=parents.get(niveau - 1)
+        )
     if mot_de_passe:
         writer.encrypt(mot_de_passe)
     sortie = io.BytesIO()
@@ -187,7 +192,7 @@ def test_docx_styles_nommes_en_francais_sont_reconnus(tmp_path):
         '<w:style w:styleId="Titre1"><w:name w:val="heading 1"/></w:style>'
         '<w:style w:styleId="MonStyle"><w:name w:val="heading 2"/></w:style>'
     )
-    corps = para("Doc", "Titre1") + para("Partie", "MonStyle") + para("Corps.")
+    corps = para("Doc", "Titre1") + para("Intro.") + para("Partie", "MonStyle") + para("Corps.")
     sections = load_sections(ecrire(tmp_path, "p.docx", make_docx(corps, styles)))
     assert etiquettes(sections) == ["Doc", "Doc › Partie"]
 
