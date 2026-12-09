@@ -136,6 +136,37 @@ en même temps ; l'injection de prompt est traitée par la défense décrite dan
 
 (le reste du README sera complété ticket par ticket)
 
+## Reranking des candidats
+
+Après la recherche hybride, les 20 meilleurs candidats (`RERANK_CANDIDATES`) sont reclassés par un
+reranker, et les 5 premiers sont transmis au modèle. Le reranker est servi par OpenRouter
+(`/rerank`, `RERANK_MODEL=cohere/rerank-5-fast`, environ 0,02 $ le million de jetons) : aucun
+modèle ni dépendance locale à télécharger. `RERANK_MODEL=` (vide) le désactive.
+
+**Mesure** (`python -m src.evaluation`, 13 questions à source connue, rappel@5 / MRR) :
+
+| Embeddings | dense | hybride | hybride + reranking |
+|---|---|---|---|
+| `qwen/qwen3-embedding-8b` (principal) | 0,85 / 0,85 | 0,92 / 0,87 | **1,00 / 0,91** |
+| `intfloat/multilingual-e5-large` | 1,00 / 0,94 | 0,92 / 0,88 | 1,00 / 0,91 |
+
+Un essai préalable avec `qwen/qwen3-reranker-8b` donne le même rappel (1,00) et un MRR voisin (0,92) :
+l'écart avec Cohere tient à un rang sur une question. Côté agent (Haiku 5.5, 10 questions), le score
+reste de 8/10, sans lien établi avec le reranking : les échecs diffèrent d'une exécution à l'autre
+(Q10 refuse bien l'Islande 4 fois sur 4, avec ou sans reranking, lorsque le RAG est interrogé
+directement). Le reranking a donc été gardé pour son gain de recherche, pas pour un gain de réponse.
+
+- **Seuil inchangé** : le seuil « hors corpus » reste fondé sur la similarité dense du meilleur
+  extrait ; le score du reranker ne sert qu'à ordonner, jamais à décider de répondre.
+- **Panne tolérée** : si le service de reranking échoue, la recherche retombe sur l'ordre hybride
+  (avertissement du logger `rag`) ; dans l'évaluation, l'échec est une erreur explicite.
+
+Limites : 13 questions, c'est peu (un seul rang change le résultat) ; avec l'embedding de repli e5,
+la recherche dense seule fait mieux que l'hybride reranké sur le MRR (0,94 contre 0,91) ; un appel
+réseau de plus par recherche (environ 0,9 s pour 20 candidats mesuré) ; les textes des extraits sont
+envoyés à un fournisseur tiers ; le reranker ne voit pas le seuil et peut remonter un extrait peu
+pertinent si tous le sont.
+
 ## Serveur MCP : domaine calcul
 
 ```bash
@@ -254,7 +285,7 @@ Une commande construit un index par modèle d'embeddings (`EMBEDDING_MODEL` et
   domaines calcul, commandes et web, 2 hybrides, 1 hors corpus). Pour chacune : bon outil, bonne
   source, refus correct, d'après la trace des outils. Le texte final n'est pas noté (un contrôle
   de mots serait trompeur : « pas gratuites » contient « gratuit »), ni les arguments des outils.
-- **Recherche** : rappel@k et MRR, dense seul contre hybride, pour chaque modèle d'embeddings, sur
+- **Recherche** : rappel@k et MRR, dense seul, hybride et hybride + reranking, pour chaque modèle d'embeddings, sur
   les questions à source connue (rang calculé sur les extraits, pas sur les fichiers distincts).
 - **Seuil** : similarité du meilleur extrait des questions du corpus contre celles hors corpus,
   balayage de 0,00 à 0,80, seuil d'équilibre maximal recommandé (milieu du plateau). Le rapport
