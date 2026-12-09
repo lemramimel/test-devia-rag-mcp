@@ -100,3 +100,29 @@ trop bas, il tronque, trop haut, il réserve davantage de crédit. Sur
 OpenRouter, la limite peut inclure les jetons de raisonnement d'un modèle qui raisonne : il peut
 atteindre `length` avec peu de texte visible. Embeddings et reranking ne produisent pas de jetons de
 sortie ; l'évaluation réutilise `RagAnswerer` et `Agent`, donc le même plafond.
+
+## Répétition d'une question : Q09 × 10
+
+Mesure du 2026-12-09 : Q09 (« Un colis standard arrive avec 3 jours ouvrés de retard et son prix de
+transport est de 20 €. Quelle pénalité TransAlpes me doit-elle ? ») posée 10 fois à l'agent complet
+(Sonnet 5.5, index et base de commandes copiés, sans historique entre les essais), notée avec les
+critères de l'évaluation. Bonne réponse attendue : 6,00 € (10 % par jour ouvré × 3, sous le plafond
+de 50 %).
+
+| Essai | Durée | Outils appelés | Réponse | Critère strict |
+|---|---|---|---|---|
+| 1 | 80 s | aucun (recherche documentaire : délai de 30 s dépassé, deux fois) | pas de calcul, refus d'inventer | raté |
+| 2 | 43 s | `rechercher_corpus` | 6,00 € (calculé par le modèle) | raté (pas d'outil) |
+| 3 | 16 s | `rechercher_corpus`, `appliquer_remise` (30 % de 20 €) | 6,00 € | réussi |
+| 4 | 18 s | `rechercher_corpus`, `appliquer_remise` | 6,00 € | réussi |
+| 5 | 42 s | `rechercher_corpus`, `appliquer_remise` | 6,00 € | réussi |
+| 6 | 18 s | `rechercher_corpus` | 6,00 € (calculé par le modèle) | raté (pas d'outil) |
+| 7 | 17 s | `rechercher_corpus`, `appliquer_remise` | 6,00 € | réussi |
+| 8 | 12 s | `rechercher_corpus` | 6,00 € (calculé par le modèle) | raté (pas d'outil) |
+| 9 | 15 s | `rechercher_corpus` | 6,00 € (calculé par le modèle) | raté (pas d'outil) |
+| 10 | 18 s | `rechercher_corpus`, `appliquer_remise` | 6,00 € | réussi |
+
+Lecture : 9 réponses justes sur 10 ; 5 réussites au critère strict ; l'échec restant est un délai de
+la recherche documentaire. La source `sla-delais-penalites.md` est citée dans les 9 réponses.
+Limites : une question, un modèle, dix essais ; le coût n'a pas été relevé ; le script de
+répétition est resté hors du dépôt.
