@@ -1,6 +1,6 @@
 # Interface web et historique des conversations
 
-Page de chat en complément de la CLI. Lancement : [README, section 1.5](../README.md#15-interface-web-optionnelle).
+Page de chat en complément de la CLI. Lancement : [README, section 1.5](../README.md#15-interface-web).
 
 ## Interface web
 

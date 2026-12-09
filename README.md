@@ -21,22 +21,28 @@ Puis, **au choix** :
 **Option A : Docker** (Docker Compose v2)
 
 ```bash
-docker compose run --rm ingest        # 1. indexe le corpus (une seule fois)
-docker compose run --rm agent         # 2. lance l'assistant : c'est cette commande qui démarre l'application
+docker compose run --rm ingest                      # 1. indexe le corpus (une seule fois)
+
+# 2. lance l'assistant, au choix :
+docker compose run --rm --service-ports web         #    dans le navigateur : http://127.0.0.1:8000
+docker compose run --rm agent                       #    dans le terminal
 ```
 
 **Option B : sans Docker** (Python 3.12 et [uv](https://docs.astral.sh/uv/))
 
 ```bash
-uv sync                               # 1. installe les dépendances
-uv run python -m src.ingest           # 2. indexe le corpus (une seule fois)
-uv run python -m src.agent            # 3. lance l'assistant : c'est cette commande qui démarre l'application
+uv sync                                             # 1. installe les dépendances
+uv run python -m src.ingest                         # 2. indexe le corpus (une seule fois)
+
+# 3. lance l'assistant, au choix :
+uv run python -m src.web                            #    dans le navigateur : http://127.0.0.1:8000
+uv run python -m src.agent                          #    dans le terminal (« quitter » pour sortir)
 ```
 
-L'assistant s'utilise alors dans le terminal (« quitter » pour sortir). Première question à poser :
-« Dans quel délai signaler un colis abîmé ? » (la réponse signale la contradiction du corpus).
+Le navigateur est le plus simple : ouvrir l'adresse affichée et poser la question. L'interface web
+et le terminal utilisent le même agent. Première question à poser : « Dans quel délai signaler un
+colis abîmé ? » (la réponse signale la contradiction du corpus).
 
-Pour discuter dans un navigateur plutôt qu'en terminal : [interface web](#15-interface-web-optionnelle).
 Pour lancer uniquement le serveur MCP : [serveur MCP seul](#14-lancer-le-serveur-mcp-seul).
 
 ---
@@ -120,7 +126,7 @@ asyncio.run(main())   # à lancer depuis la racine du dépôt
 Cet exemple a été exécuté tel quel ; la configuration JSON est générique et n'a pas été essayée
 avec un client précis. Détail des outils : [docs/mcp.md](docs/mcp.md).
 
-### 1.5 Interface web (optionnelle)
+### 1.5 Interface web
 
 ```bash
 uv run python -m src.web                                  # http://127.0.0.1:8000
