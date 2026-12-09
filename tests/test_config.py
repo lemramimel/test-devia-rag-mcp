@@ -124,3 +124,29 @@ def test_nom_de_modele_vide_echoue(monkeypatch, nom):
     monkeypatch.setenv(nom, "")
     with pytest.raises(ConfigError, match=nom):
         load_settings(env_file=None)
+
+
+def test_modeles_d_embeddings_par_defaut(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    s = load_settings(env_file=None)
+    assert s.embedding_model == "qwen/qwen3-embedding-8b"
+    assert s.embedding_fallback_model == "intfloat/multilingual-e5-large"
+
+
+def test_parametres_d_ingestion_par_defaut(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    s = load_settings(env_file=None)
+    assert s.corpus_dir == "corpus"
+    assert s.index_dir == "data/index"
+    assert 0 <= s.chunk_overlap < s.chunk_max_chars <= 1500
+
+
+@pytest.mark.parametrize(
+    ("max_chars", "overlap"), [("500", "500"), ("500", "600"), ("0", "0"), ("500", "-1")]
+)
+def test_chevauchement_incoherent_refuse(monkeypatch, max_chars, overlap):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    monkeypatch.setenv("CHUNK_MAX_CHARS", max_chars)
+    monkeypatch.setenv("CHUNK_OVERLAP", overlap)
+    with pytest.raises(ConfigError, match="CHUNK"):
+        load_settings(env_file=None)
