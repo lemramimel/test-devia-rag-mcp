@@ -53,9 +53,40 @@ ne sont jamais indexés.
   relance (`--rebuild` pour repartir de zéro).
 - Un index créé avec le modèle de repli (panne au premier lancement) le garde ; `--rebuild`
   permet de revenir au modèle principal.
-- Les préfixes propres à certains modèles (`passage:` / `query:` pour e5, instruction de requête
-  pour qwen3) ne sont pas appliqués : à traiter avec la recherche, qui doit les utiliser des deux côtés.
 - Une vingtaine de chunks sont très courts (lignes de version, sections d'une phrase) ; leur effet sur
   le retrieval sera mesuré avec le script d'évaluation.
+
+## Recherche et réponse sourcée
+
+Recherche hybride : similarité dense (Qdrant, cosinus) et BM25 maison (minuscules, sans accents,
+mots vides et pluriels retirés), fusionnées par RRF. `RETRIEVAL_TOP_K` (5) extraits sont transmis
+au modèle dans un prompt strict : réponse tirée des seuls extraits, délimiteurs `<extrait>`,
+consigne d'ignorer toute instruction qu'ils contiennent et de signaler une contradiction. La sortie
+est un JSON validé par Pydantic (`RagAnswer`) ; les sources sont déduites des citations
+`[fichier › section]` vérifiées contre les extraits, jamais d'une liste fournie par le modèle. Une
+sortie invalide est redemandée une fois, puis `RagError`.
+
+- **Seuil** : le RRF ne mesure que des rangs. Si la meilleure similarité dense est sous
+  `RETRIEVAL_THRESHOLD`, aucune génération : réponse « hors corpus » (`in_corpus` faux). Sinon les
+  k extraits passent tous. `confidence` est cette similarité (0 à 1), calculée par le code.
+- **Préfixes d'embeddings** : `passage:` / `query:` pour e5, instruction de requête pour qwen3,
+  appliqués par l'embedder ; le modèle de l'index sert aussi à vectoriser la question.
+
+Limites : 0,35 est une valeur initiale, à calibrer avec le script d'évaluation (e5 compresse les
+cosinus) ; le `Retriever` garde l'index ouvert, donc ingestion et recherche ne peuvent pas tourner
+en même temps ; l'injection de prompt n'est atténuée que par le prompt (défense complète : ticket #11) ;
+`confidence` mesure la proximité du meilleur extrait, pas l'exactitude de la réponse.
+
+- La validation vérifie qu'une citation désigne l'un des extraits transmis, pas que l'affirmation en
+  provient : le modèle reste libre de mal attribuer un fait à un extrait voisin.
+- Quand le modèle répond `in_corpus` faux (extraits pertinents mais sans la réponse), son phrasé est
+  conservé ; seul le prompt lui interdit d'ajouter des informations.
+- Les citations sont l'unique source des `sources` : une fausse citation copiée dans un extrait est
+  neutralisée (parenthèses), et tous les chevrons d'un extrait sont échappés.
+- Le BM25 retire le « s » final par heuristique (« temps » devient « temp »), sans effet sur le
+  classement puisque la requête et les documents sont traités de la même façon.
+- Un index créé avant l'ajout des préfixes d'embeddings est reconnu comme ancien format et
+  reconstruit par `python -m src.ingest`, avec le modèle principal même si l'ancien index utilisait
+  le modèle de repli.
 
 (le reste du README sera complété ticket par ticket)

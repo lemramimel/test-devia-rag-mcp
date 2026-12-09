@@ -296,3 +296,18 @@ def test_cli_rebuild_et_avertissement_repli(corpus, index, monkeypatch, capsys):
     )
     sortie = capsys.readouterr().out
     assert code == 0 and "principal/x" in sortie and "--rebuild" not in sortie
+
+
+def test_index_d_un_ancien_format_est_reconstruit_automatiquement(corpus, index):
+    import json
+
+    emb = FakeEmbedder("primary")
+    _ingest(corpus, index, {"primary": emb})
+    meta = index / "meta.json"
+    donnees = json.loads(meta.read_text())
+    del donnees["schema"]
+    meta.write_text(json.dumps(donnees))
+    rapport = _ingest(corpus, index, {"primary": FakeEmbedder("primary")})
+    assert rapport.added == rapport.chunks and rapport.unchanged == 0
+    with VectorStore(index) as store:
+        assert store.model == "primary" and store.count() == rapport.chunks

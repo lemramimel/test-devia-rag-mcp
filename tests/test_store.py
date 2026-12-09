@@ -1,6 +1,6 @@
 import pytest
 
-from src.rag.store import VectorStore
+from src.rag.store import INDEX_SCHEMA, VectorStore
 
 
 def _item(i: int, dim: int = 3):
@@ -89,7 +89,7 @@ def test_dimension_incoherente_entre_meta_et_collection_traitee_comme_absente(tm
     with VectorStore(tmp_path / "idx") as store:
         store.reset("m/x", dim=3)
     meta = tmp_path / "idx" / "meta.json"
-    meta.write_text(json.dumps({"embedding_model": "m/x", "dimension": 7}))
+    meta.write_text(json.dumps({"embedding_model": "m/x", "dimension": 7, "schema": INDEX_SCHEMA}))
     with VectorStore(tmp_path / "idx") as store:
         assert store.model is None
 
@@ -108,3 +108,38 @@ def test_enregistrements_et_mise_a_jour_de_payload(tmp_path):
         store.set_payload(_item(1)[0], {"file": "f1.md", "n": 99})
         assert store.records() == {_item(1)[0]: {"file": "f1.md", "n": 99}}
         assert store.dimension == 3
+
+
+def test_recherche_par_similarite_renvoie_id_score_et_payload(tmp_path):
+    with VectorStore(tmp_path / "idx") as store:
+        store.reset("m/x", dim=3)
+        store.upsert(
+            [
+                (_item(1)[0], [1.0, 0.0, 0.0], {"file": "a.md"}),
+                (_item(2)[0], [0.0, 1.0, 0.0], {"file": "b.md"}),
+            ]
+        )
+        resultats = store.search([1.0, 0.1, 0.0], limit=5)
+    assert [r[0] for r in resultats] == [_item(1)[0], _item(2)[0]]
+    assert resultats[0][1] > resultats[1][1]
+    assert resultats[0][2] == {"file": "a.md"}
+
+
+def test_recherche_sur_index_vide(tmp_path):
+    with VectorStore(tmp_path / "idx") as store:
+        assert store.search([1.0, 0.0, 0.0], limit=3) == []
+
+
+def test_index_d_un_ancien_format_est_considere_absent(tmp_path):
+    import json
+
+    with VectorStore(tmp_path / "idx") as store:
+        store.reset("m/x", dim=3)
+        assert store.model == "m/x"
+    meta = tmp_path / "idx" / "meta.json"
+    donnees = json.loads(meta.read_text())
+    assert donnees["schema"] >= 2
+    del donnees["schema"]
+    meta.write_text(json.dumps(donnees))
+    with VectorStore(tmp_path / "idx") as store:
+        assert store.model is None

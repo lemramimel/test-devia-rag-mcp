@@ -16,10 +16,25 @@ class Embedder(Protocol):
 
     def embed(self, texts: list[str]) -> list[list[float]]: ...
 
+    def embed_query(self, text: str) -> list[float]: ...
+
 
 def make_openrouter_client(api_key: str) -> openai.OpenAI:
     """Client avec réessais automatiques (délais de relance exponentiels) et délai maximal."""
     return openai.OpenAI(api_key=api_key, base_url=OPENROUTER_BASE_URL, max_retries=3, timeout=60.0)
+
+
+_QWEN3_TACHE = "Given a question, retrieve the passages of the document base that answer it"
+
+
+def _prefixes(model: str) -> tuple[str, str]:
+    """Préfixes (document, requête) propres au modèle ; aucun pour un modèle inconnu."""
+    nom = model.lower()
+    if "e5" in nom.rsplit("/", 1)[-1].split("-"):
+        return "passage: ", "query: "
+    if "qwen3-embedding" in nom:
+        return "", f"Instruct: {_QWEN3_TACHE}\nQuery:"
+    return "", ""
 
 
 class OpenRouterEmbedder:
@@ -29,8 +44,13 @@ class OpenRouterEmbedder:
         self._client = client
         self.model = model
         self._batch_size = batch_size
+        self._prefixe_document, self._prefixe_requete = _prefixes(model)
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._embed_batch([self._prefixe_requete + text])[0]
 
     def embed(self, texts: list[str]) -> list[list[float]]:
+        texts = [self._prefixe_document + t for t in texts]
         vecteurs: list[list[float]] = []
         for debut in range(0, len(texts), self._batch_size):
             vecteurs.extend(self._embed_batch(texts[debut : debut + self._batch_size]))
