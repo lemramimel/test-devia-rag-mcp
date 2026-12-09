@@ -80,7 +80,10 @@ def _nettoyer(valeur: object) -> str | None:
 
 def _taille_annoncee(valeur: str) -> int | None:
     """Content-Length en entier, ou None s'il n'est pas composé de chiffres ASCII."""
-    return int(valeur) if re.fullmatch("[0-9]+", valeur) else None
+    if not re.fullmatch("[0-9]+", valeur):
+        return None
+    # Plus de 15 chiffres dépasse de toute façon le plafond (et int() borne à 4300 chiffres).
+    return int(valeur) if len(valeur) <= 15 else TAILLE_MAX_OCTETS + 1
 
 
 def _parse(donnees: object, annee: int) -> tuple[list[Holiday], bool]:

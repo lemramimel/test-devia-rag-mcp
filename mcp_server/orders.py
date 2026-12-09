@@ -24,7 +24,10 @@ _SUIVI = re.compile(r"TA[0-9]{10}")
 def _replier(texte: str) -> str:
     """Casse, accents et espaces repliés (é = É = e) ; appliqué au motif et à la colonne."""
     nfkd = unicodedata.normalize("NFKD", texte.casefold())
-    sans_marques = "".join(c for c in nfkd if not unicodedata.combining(c))
+    # Marques combinantes et caractères de format invisibles (U+200B, U+00AD…) sont ignorés.
+    sans_marques = "".join(
+        c for c in nfkd if not unicodedata.combining(c) and unicodedata.category(c) != "Cf"
+    )
     return " ".join(sans_marques.split())
 
 
@@ -174,12 +177,15 @@ class OrderStore:
         texte = query.strip()
         if any(c == "\x00" or unicodedata.category(c) == "Cs" for c in texte):
             raise ToolInputError("query contient un caractère interdit (NUL ou surrogate).")
-        # `%`, `_` et `\` sont des caractères ordinaires : on les neutralise dans le motif.
-        echappe = texte.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        # Longueur mesurée sur le texte échappé : un `\` seul compte pour 2 et reste cherchable.
-        if not 2 <= len(echappe) <= 100 or len(texte) > 100:
+        # Repli d'abord, échappement ensuite : le repli (NFKD) peut produire `%`, `_` ou `\`
+        # (formes pleine largeur), qui doivent rester des caractères ordinaires.
+        plie = _replier(texte)
+        echappe = plie.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        # Longueur mesurée sur le motif réellement cherché : un `\` seul compte pour 2, des
+        # marques seules ou « e + accent » ne passent pas.
+        if not 2 <= len(echappe) <= 100:
             raise ToolInputError("query doit contenir de 2 à 100 caractères.")
-        motif = f"%{_replier(echappe)}%"
+        motif = f"%{echappe}%"
         lignes = self.connection.execute(SQL_CLIENT, (motif, _ECHAPPEMENT, limit)).fetchall()
         total = self.connection.execute(SQL_CLIENT_TOTAL, (motif, _ECHAPPEMENT)).fetchone()[0]
         return CustomerOrders(
