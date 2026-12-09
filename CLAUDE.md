@@ -3,7 +3,7 @@
 Test technique Développeur IA : assistant RAG + serveur MCP, thème logistique fictif (TransAlpes). Énoncé : `docs/enonce.pdf`.
 
 ## Stack
-Python 3.12 · client `openai` sur OpenRouter (clé dans `.env`, jamais commitée) · ChromaDB · SDK `mcp` · pytest.
+Python 3.12 · client `openai` sur OpenRouter (clé dans `.env`, jamais commitée) · Qdrant (mode embarqué) · SDK `mcp` · pytest.
 
 ## Méthode de livraison
 Un ticket GitHub Issues = une branche = une PR fusionnée en squash dans `main`. On livre avec `/livrer-ticket <n° issue>`.
