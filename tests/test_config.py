@@ -1,4 +1,7 @@
+from pathlib import Path
+
 import pytest
+from dotenv import dotenv_values
 
 from src.config import ConfigError, load_settings
 
@@ -171,8 +174,8 @@ def test_modele_par_defaut_sans_variable(monkeypatch):
     assert s.openrouter_model == "anthropic/claude-sonnet-5.5"
 
 
-def test_env_example_declare_le_meme_modele_par_defaut():
-    from pathlib import Path
-
-    lignes = Path(".env.example").read_text().splitlines()
-    assert "OPENROUTER_MODEL=anthropic/claude-sonnet-5.5" in lignes
+def test_env_example_declare_le_meme_modele_par_defaut(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    chemin = Path(__file__).resolve().parent.parent / ".env.example"
+    attendu = load_settings(env_file=None).openrouter_model
+    assert dotenv_values(chemin)["OPENROUTER_MODEL"] == attendu

@@ -315,10 +315,10 @@ recommandé est optimiste.
 | Modèle | Score | Q09 | Coût d'une évaluation |
 |---|---|---|---|
 | Sonnet 5.5 | 8/10 | réussie | ≈ 0,21 $ |
-| Haiku 5.5 | 8/10 (deux fois) | ratée deux fois (pas de calcul après la règle) | ≈ 0,015 $ |
+| Haiku 5.5 | 8/10 (2 exécutions complètes) | ratée deux fois (pas de calcul après la règle) | ≈ 0,015 $ |
 | Mistral Large 4 | 7/10 | n. c. | ≈ 0,14 $ (lent, délais d'outil dépassés) |
 
-Sonnet 5.5 coûte 2 / 10 $ le million de jetons, contre 3 / 15 $ pour 4.5. Limites : 10 questions,
+Sonnet 5.5 coûte 2 $ (entrée) / 10 $ (sortie) le million de jetons, contre 3 / 15 $ pour 4.5 (tarifs OpenRouter au 2026-12-09). Limites : 10 questions,
 une exécution par question ; Q10 est tombée en erreur de crédit OpenRouter, puis trois essais directs
 n'ont rien inventé. L'écart entre modèles est donc indicatif, pas statistique.
 
