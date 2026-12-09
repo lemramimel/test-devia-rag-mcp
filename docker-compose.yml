@@ -1,0 +1,38 @@
+# Trois services indépendants, lancés à la demande (aucun ne démarre avec `docker compose up`).
+#   docker compose run --rm ingest      indexe le corpus (une fois)
+#   docker compose run --rm agent       CLI interactive (lance son propre serveur MCP)
+#   docker compose run --rm -T mcp      serveur MCP seul, en stdio
+services:
+  ingest:
+    build: .
+    image: transalpes-assistant:local
+    profiles: [outils]
+    command: ["python", "-m", "src.ingest"]
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - index:/app/data/index
+
+  agent:
+    build: .
+    image: transalpes-assistant:local
+    profiles: [outils]
+    command: ["python", "-m", "src.agent"]
+    stdin_open: true
+    tty: true
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - index:/app/data/index
+
+  mcp:
+    build: .
+    image: transalpes-assistant:local
+    profiles: [outils]
+    command: ["python", "-m", "mcp_server"]
+    stdin_open: true
+
+volumes:
+  index:
