@@ -10,7 +10,7 @@ from pathlib import Path
 
 from mcp_server import orders
 
-DEFAULT_PATH = Path("data/orders.db")
+DEFAULT_PATH = Path(__file__).resolve().parents[1] / "data" / "orders.db"
 REFERENCE_DATE = date(2026, 12, 9)
 
 TRANSPORTEURS = [
