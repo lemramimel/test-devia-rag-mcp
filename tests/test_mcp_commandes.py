@@ -85,7 +85,7 @@ def test_commandes_en_retard(store):
     numeros = [o.tracking_number for o in r.orders]
     # non livrées et date promise dépassée ; la plus en retard d'abord
     assert numeros == ["TA0000000002", "TA0000000003", "TA0000000006"]
-    assert [o.days_late for o in r.orders] == [4, 2, 1]
+    assert [o.calendar_days_late for o in r.orders] == [4, 2, 1]
     assert r.count == 3
 
 
