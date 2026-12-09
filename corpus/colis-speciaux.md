@@ -4,7 +4,7 @@
 
 ## Colis volumineux
 
-Un colis dont la plus grande dimension dépasse 120 cm, sans dépasser 200 cm, est accepté avec un supplément de 15,00 € (voir le document de tarifs). Il est livré sur rendez-vous uniquement, par un livreur équipé d'un hayon. Au-delà de 200 cm ou de 50 kg, l'envoi passe en palette sur devis.
+Un colis dont la plus grande dimension dépasse 120 cm, sans dépasser 200 cm, est accepté avec un supplément de 15,00 € (voir le document de tarifs). Il est livré sur rendez-vous uniquement, par un livreur équipé d'un hayon ; le supplément rendez-vous est inclus dans les 15,00 €. Au-delà de 200 cm ou de 50 kg, l'envoi passe en palette sur devis.
 
 ## Colis fragiles
 
@@ -12,7 +12,7 @@ Les colis fragiles reçoivent un étiquetage particulier et sont chargés en der
 
 ## Température dirigée
 
-Le service TransAlpes Froid transporte des produits entre 2 °C et 8 °C, uniquement en zone 1 et en zone 2, en express. Le tarif est celui de l'express majoré de 35 %. Les produits congelés ne sont pas acceptés.
+Le service TransAlpes Froid transporte des produits entre 2 °C et 8 °C, uniquement en zone 1 et en zone 2, en express. La majoration de 35 % du prix de transport s'ajoute à la majoration express de 40 % : le coefficient total est de 1,75. Les produits congelés ne sont pas acceptés.
 
 ## Marchandises dangereuses
 

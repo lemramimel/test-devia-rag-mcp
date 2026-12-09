@@ -8,7 +8,7 @@ Pour absorber les pics d'activité et couvrir les zones peu denses, TransAlpes c
 
 ## Sélection et audit
 
-Chaque partenaire est audité chaque année sur quatre critères : respect des délais (au moins 96 % de livraisons dans le délai engagé), taux de dommages inférieur à 0,3 %, conformité sociale et réglementaire, qualité des données de suivi. Un partenaire sous le seuil de délai deux mois de suite est placé sous plan d'amélioration.
+Chaque partenaire est audité chaque année sur quatre critères : respect des délais (au moins 96 % de livraisons dans le délai engagé, seuil minimal d'audit inférieur à l'objectif de 97 % de TransAlpes), taux de dommages inférieur à 0,3 %, conformité sociale et réglementaire, qualité des données de suivi. Un partenaire sous le seuil de délai deux mois de suite est placé sous plan d'amélioration.
 
 ## Zones couvertes
 

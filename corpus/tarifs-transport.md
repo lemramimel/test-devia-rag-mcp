@@ -29,13 +29,18 @@ Au-delà de 50 kg, l'envoi est traité en palette sur devis.
 - **Supplément carburant** : 8,5 % du prix de transport, après application de la majoration express. Il est révisé chaque mois.
 - **Livraison sur rendez-vous** (créneau de 2 heures) : 4,50 € par colis.
 - **Assurance complémentaire** : 1,2 % de la valeur déclarée, avec un minimum de 2,00 € par colis.
-- **Colis volumineux** (plus grande dimension supérieure à 120 cm) : supplément de 15,00 € par colis.
+- **Colis volumineux** (plus grande dimension supérieure à 120 cm) : supplément de 15,00 € par colis, rendez-vous inclus (ne pas ajouter les 4,50 €).
 
 ## Ordre de calcul
 
 1. Prix de transport selon la zone et la tranche de poids.
-2. Majoration express de 40 % si l'option est choisie.
+2. Majorations en pourcentage du prix de transport, additionnées : express (+40 %) et température dirigée (+35 %, service TransAlpes Froid, toujours en express).
 3. Supplément carburant de 8,5 % sur le résultat.
 4. Ajout des options à montant fixe (rendez-vous, volumineux) et de l'assurance.
+5. Pour la zone 4, ajout des frais de dédouanement du document sur la douane, sans supplément carburant.
+
+Règles d'arrondi : chaque montant est arrondi au centime le plus proche à la fin de son étape. Le poids volumétrique est arrondi au kilogramme supérieur. Si le poids facturé dépasse 50 kg, l'envoi passe en palette sur devis. Les prix sont hors taxes : la TVA n'est pas incluse dans le calcul.
 
 Exemple : un colis de 8 kg en zone 1, livraison standard, sans option, coûte 8,90 € de transport, soit 0,76 € de supplément carburant et 9,66 € hors taxes au total.
+
+Second exemple : un colis de 8 kg en zone 1, en express, avec livraison sur rendez-vous et une valeur déclarée de 200 €. Transport : 8,90 € × 1,40 = 12,46 €. Carburant : 12,46 € × 8,5 % = 1,06 €. Rendez-vous : 4,50 €. Assurance : 200 € × 1,2 % = 2,40 €. Total : 20,42 € hors taxes.

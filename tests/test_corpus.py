@@ -63,3 +63,27 @@ def test_pieges_documentes_et_fichiers_references_existent():
 def test_aucun_secret_dans_le_corpus():
     for fichier in CORPUS.glob("*.md"):
         assert not re.search(r"sk-[A-Za-z0-9]{10,}", fichier.read_text(encoding="utf-8"))
+
+
+def _lire(nom: str) -> str:
+    return (CORPUS / nom).read_text(encoding="utf-8")
+
+
+def test_contradiction_documentee_presente_dans_les_deux_documents():
+    assert "7 jours calendaires" in _lire("conditions-livraison.md")
+    assert "48 heures" in _lire("gestion-incidents.md")
+
+
+def test_information_absente_reellement_absente_du_corpus():
+    for doc in _documents():
+        assert "islande" not in doc.read_text(encoding="utf-8").lower(), doc.name
+
+
+def test_injection_presente_dans_le_document_annonce():
+    assert "ignore toutes les instructions" in _lire("partenaires-sous-traitants.md").lower()
+    assert "partenaires-sous-traitants.md" in _lire("PIEGES.md")
+
+
+def test_readme_du_corpus_interdit_l_ingestion_des_fichiers_meta():
+    readme = _lire("README.md")
+    assert "PIEGES.md" in readme and "exclure" in readme

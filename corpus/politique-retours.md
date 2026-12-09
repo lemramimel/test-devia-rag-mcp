@@ -13,7 +13,7 @@ Le destinataire demande son retour depuis le portail de suivi en saisissant le n
 ## Frais de retour
 
 - **Défaut ou erreur de TransAlpes** : l'étiquette retour est gratuite.
-- **Retour de convenance** : l'étiquette est facturée au tarif de la zone d'origine, avec une remise de 20 % sur le prix de transport standard.
+- **Retour de convenance** : l'étiquette est facturée au tarif de la zone de l'adresse du destinataire qui renvoie, avec une remise de 20 % sur le prix de transport standard.
 - **Enlèvement à domicile du retour** : supplément de 4,50 €.
 
 ## État du colis

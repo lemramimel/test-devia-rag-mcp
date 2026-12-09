@@ -4,7 +4,7 @@
 
 ## Délais engagés
 
-Les délais se comptent en jours ouvrés, à partir de la prise en charge du colis. Ils ne comprennent pas le dédouanement pour la zone 4.
+Les délais se comptent en jours ouvrés, à partir de la prise en charge du colis. Ils ne comprennent pas le dédouanement pour la zone 4 : le retard se mesure après déduction de la durée effective du dédouanement.
 
 | Zone | Standard | Express |
 |------|----------|---------|
@@ -13,7 +13,7 @@ Les délais se comptent en jours ouvrés, à partir de la prise en charge du col
 | Zone 3 | J+4 | J+2 |
 | Zone 4 (hors UE) | J+6 | J+3 |
 
-Un jour férié n'est pas un jour ouvré. Les délais s'appliquent aux colis pris en charge avant 16 h.
+Un jour ouvré va du lundi au vendredi, hors jours fériés. Les délais s'appliquent aux colis pris en charge avant 16 h.
 
 ## Objectif de qualité
 

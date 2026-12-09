@@ -8,7 +8,7 @@ Le colis doit être prêt, emballé et étiqueté au moment de l'enlèvement. Tr
 
 ## Dimensions et poids
 
-Un colis standard pèse au maximum 50 kg. Sa plus grande dimension ne dépasse pas 120 cm et la somme de ses trois dimensions reste inférieure à 250 cm. Au-delà, l'envoi relève de l'offre colis spéciaux ou palette, sur devis.
+Un colis standard pèse au maximum 50 kg. Sa plus grande dimension ne dépasse pas 120 cm et la somme de ses trois dimensions reste inférieure à 250 cm. Ces limites ne valent que pour les colis standard. Au-delà, l'envoi relève de l'offre colis spéciaux ou palette, sur devis.
 
 ## Livraison à domicile
 
