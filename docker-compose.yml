@@ -1,0 +1,46 @@
+# Trois services indépendants, lancés à la demande (aucun ne démarre avec `docker compose up`).
+#   docker compose run --rm ingest      indexe le corpus (une fois)
+#   docker compose run --rm agent       CLI interactive (lance son propre serveur MCP)
+#   docker compose run --rm -T mcp      serveur MCP seul, en stdio
+services:
+  ingest:
+    build: .
+    image: transalpes-assistant:local
+    profiles: [outils]
+    command: ["python", "-m", "src.ingest"]
+    environment:
+      # Vide : l'application refuse de démarrer en citant OPENROUTER_API_KEY (le service mcp,
+      # lui, n'en a pas besoin).
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-anthropic/claude-sonnet-4.5}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-qwen/qwen3-embedding-8b}
+      EMBEDDING_FALLBACK_MODEL: ${EMBEDDING_FALLBACK_MODEL:-intfloat/multilingual-e5-large}
+    volumes:
+      - index:/app/data/index
+
+  agent:
+    build: .
+    image: transalpes-assistant:local
+    profiles: [outils]
+    command: ["python", "-m", "src.agent"]
+    stdin_open: true
+    tty: true
+    environment:
+      # Vide : l'application refuse de démarrer en citant OPENROUTER_API_KEY (le service mcp,
+      # lui, n'en a pas besoin).
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+      OPENROUTER_MODEL: ${OPENROUTER_MODEL:-anthropic/claude-sonnet-4.5}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-qwen/qwen3-embedding-8b}
+      EMBEDDING_FALLBACK_MODEL: ${EMBEDDING_FALLBACK_MODEL:-intfloat/multilingual-e5-large}
+    volumes:
+      - index:/app/data/index
+
+  mcp:
+    build: .
+    image: transalpes-assistant:local
+    profiles: [outils]
+    command: ["python", "-m", "mcp_server"]
+    stdin_open: true
+
+volumes:
+  index:

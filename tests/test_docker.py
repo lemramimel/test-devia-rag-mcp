@@ -58,7 +58,7 @@ def test_agent_et_ingestion_exigent_la_cle_sans_la_ecrire():
     compose = _lire("docker-compose.yml")
     services = _services(compose)
     for nom in ("agent", "ingest"):
-        assert re.search(r"OPENROUTER_API_KEY: \$\{OPENROUTER_API_KEY:\?[^}]+\}", services[nom])
+        assert re.search(r"OPENROUTER_API_KEY: \$\{OPENROUTER_API_KEY:-\}", services[nom])
     assert not re.search(r"sk-[A-Za-z0-9]", compose)
     assert "src.agent" in services["agent"] and "src.ingest" in services["ingest"]
     assert "stdin_open: true" in services["agent"] and "tty: true" in services["agent"]

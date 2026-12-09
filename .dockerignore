@@ -1,0 +1,17 @@
+.env
+.git
+.github
+.githooks
+.venv
+.pytest_cache
+.ruff_cache
+__pycache__
+*.pyc
+data/index
+data/orders.db
+_bmad
+_bmad-output
+.agents
+.claude
+docs
+tests
