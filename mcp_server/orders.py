@@ -6,6 +6,7 @@ jamais concaténée dans le SQL.
 
 import re
 import sqlite3
+import unicodedata
 from datetime import date
 from pathlib import Path
 from typing import Self
@@ -16,7 +17,19 @@ from mcp_server.errors import ToolInputError
 
 STATUTS = ("Pris en charge", "En transit", "En agence", "En livraison", "Livré", "Incident")
 LIMITE_MAX = 100
-_SUIVI = re.compile(r"TA\d{10}")
+_ECHAPPEMENT = "\\"  # caractère d'échappement de LIKE, passé en paramètre
+_SUIVI = re.compile(r"TA[0-9]{10}")
+
+
+def _replier(texte: str) -> str:
+    """Casse, accents et espaces repliés (é = É = e) ; appliqué au motif et à la colonne."""
+    nfkd = unicodedata.normalize("NFKD", texte.casefold())
+    # Marques combinantes et caractères de format invisibles (U+200B, U+00AD…) sont ignorés.
+    sans_marques = "".join(
+        c for c in nfkd if unicodedata.category(c) not in ("Mn", "Me", "Cf")
+    )
+    return " ".join(sans_marques.split())
+
 
 SCHEMA = """
 CREATE TABLE carriers (
@@ -45,7 +58,7 @@ _RETARD = " WHERE o.status <> 'Livré' AND o.promised_date < ?"
 _ORDRE_RETARD = " ORDER BY o.promised_date, o.tracking_number LIMIT ?"
 SQL_RETARD = "SELECT " + _COLONNES + _FROM + _RETARD + _ORDRE_RETARD
 SQL_RETARD_TOTAL = "SELECT COUNT(*)" + _FROM + _RETARD
-_CLIENT = " WHERE fold(o.customer) LIKE ? ESCAPE '\\'"
+_CLIENT = " WHERE fold(o.customer) LIKE ? ESCAPE ?"
 _ORDRE_CLIENT = " ORDER BY o.customer, o.tracking_number LIMIT ?"
 SQL_CLIENT = "SELECT " + _COLONNES + _FROM + _CLIENT + _ORDRE_CLIENT
 SQL_CLIENT_TOTAL = "SELECT COUNT(*)" + _FROM + _CLIENT
@@ -62,7 +75,7 @@ class Order(BaseModel):
 
 
 class LateOrder(Order):
-    days_late: int
+    calendar_days_late: int
 
 
 class LateOrders(BaseModel):
@@ -120,9 +133,9 @@ class OrderStore:
             )
         self.connection = sqlite3.connect(f"{chemin.resolve().as_uri()}?mode=ro", uri=True)
         self.connection.execute("PRAGMA query_only = ON")
-        # LIKE ne replie la casse que pour l'ASCII : on compare des textes repliés (é = É).
+        # LIKE ne replie la casse que pour l'ASCII : on compare des textes repliés (é = É = e).
         self.connection.create_function(
-            "fold", 1, lambda t: t.casefold() if isinstance(t, str) else t, deterministic=True
+            "fold", 1, lambda t: _replier(t) if isinstance(t, str) else t, deterministic=True
         )
         # Seuls SELECT, lecture de colonnes et fonctions passent (ni ATTACH ni PRAGMA).
         self.connection.set_authorizer(_autoriser)
@@ -154,7 +167,7 @@ class OrderStore:
         lignes = self.connection.execute(SQL_RETARD, (param, limit)).fetchall()
         total = self.connection.execute(SQL_RETARD_TOTAL, (param,)).fetchone()[0]
         retards = [
-            LateOrder(**_ligne(r), days_late=(jour - date.fromisoformat(r[5])).days)
+            LateOrder(**_ligne(r), calendar_days_late=(jour - date.fromisoformat(r[5])).days)
             for r in lignes
         ]
         return LateOrders(as_of=jour, count=total, orders=retards)
@@ -162,13 +175,24 @@ class OrderStore:
     def search_by_customer(self, query: str, limit: int = 20) -> CustomerOrders:
         _limite(limit)
         texte = query.strip()
-        if not 2 <= len(texte) <= 100:
+        if any(c == "\x00" or unicodedata.category(c) == "Cs" for c in texte):
+            raise ToolInputError("query contient un caractère interdit (NUL ou surrogate).")
+        if len(texte) > 100:  # borne brute avant le repli, dont le coût dépend de la taille
             raise ToolInputError("query doit contenir de 2 à 100 caractères.")
-        # `%`, `_` et `\` sont des caractères ordinaires : on les neutralise dans le motif.
-        echappe = texte.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        motif = f"%{echappe.casefold()}%"
-        lignes = self.connection.execute(SQL_CLIENT, (motif, limit)).fetchall()
-        total = self.connection.execute(SQL_CLIENT_TOTAL, (motif,)).fetchone()[0]
+        # Repli d'abord, échappement ensuite : le repli (NFKD) peut produire `%`, `_` ou `\`
+        # (formes pleine largeur), qui doivent rester des caractères ordinaires.
+        plie = _replier(texte)
+        echappe = plie.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        # Longueur mesurée sur le motif réellement cherché : un `\` seul compte pour 2, des
+        # marques seules ou « e + accent » ne passent pas.
+        if not 2 <= len(echappe) <= 100:
+            raise ToolInputError(
+                "query doit contenir de 2 à 100 caractères après normalisation "
+                "(accents, casse et caractères invisibles retirés)."
+            )
+        motif = f"%{echappe}%"
+        lignes = self.connection.execute(SQL_CLIENT, (motif, _ECHAPPEMENT, limit)).fetchall()
+        total = self.connection.execute(SQL_CLIENT_TOTAL, (motif, _ECHAPPEMENT)).fetchone()[0]
         return CustomerOrders(
             query=texte, count=total, orders=[Order(**_ligne(r)) for r in lignes]
         )

@@ -223,7 +223,7 @@ def test_service_indisponible_ne_casse_pas_le_serveur():
         appel(s, "jours_feries", {"country_code": "FR", "year": 2026})
     # les autres outils continuent de répondre
     r = appel(s, "appliquer_remise", {"amount_eur": 10, "percent": 10})
-    assert r["final_eur"] in (9, "9.00", 9.0)
+    assert r["final_eur"] == "9.00"
 
 
 def test_timeout_de_l_outil_web():

@@ -21,7 +21,7 @@ log = logging.getLogger("mcp_server")
 TIMEOUT_ENV = "MCP_TOOL_TIMEOUT_S"
 TIMEOUT_DEFAUT_S = 10.0
 DB_ENV = "ORDERS_DB_PATH"
-DB_DEFAUT = "data/orders.db"
+DB_DEFAUT = Path(__file__).resolve().parents[1] / "data" / "orders.db"
 
 
 def _timeout_depuis_env() -> float:
@@ -40,7 +40,7 @@ def _timeout_depuis_env() -> float:
 def create_server(
     timeout_s: float | None = None,
     orders_db: str | Path | None = None,
-    web_transport: httpx.BaseTransport | None = None,
+    web_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastMCP:
     delai = timeout_s if timeout_s is not None else _timeout_depuis_env()
     if not delai > 0:
@@ -195,8 +195,9 @@ def create_server(
     @mcp.tool(
         description=(
             "Liste les commandes en retard : non livrées dont la date promise est dépassée, "
-            "les plus en retard d'abord, avec le nombre de jours de retard. `count` donne le "
-            "total même si la liste est tronquée par `limit`."
+            "les plus en retard d'abord, avec le retard en jours calendaires (indicatif, sans "
+            "pénalités ni jours ouvrés). `count` donne le total même si la liste est "
+            "tronquée par `limit`."
         )
     )
     async def commandes_en_retard(
@@ -207,10 +208,11 @@ def create_server(
             int, Field(ge=1, le=orders.LIMITE_MAX, description="Nombre maximal de commandes.")
         ] = 20,
     ) -> orders.LateOrders:
-        jour = None if as_of is None else orders.parse_date(as_of, "as_of")
-        return await executer(
-            "commandes_en_retard", lambda **kw: lire("late_orders", **kw), as_of=jour, limit=limit
-        )
+        def chercher(**kw: Any) -> BaseModel:
+            jour = None if as_of is None else orders.parse_date(as_of, "as_of")
+            return lire("late_orders", as_of=jour, **kw)
+
+        return await executer("commandes_en_retard", chercher, limit=limit)
 
     @mcp.tool(
         description=(

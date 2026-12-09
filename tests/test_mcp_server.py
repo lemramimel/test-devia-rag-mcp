@@ -44,16 +44,16 @@ def test_outils_exposes_avec_descriptions():
 
 def test_appel_nominal_renvoie_le_detail():
     r = payload(call(create_server(), "calculer_frais_expedition", {"zone": 1, "weight_kg": 8}))
-    assert r["total_ht_eur"] in (9.66, "9.66")
+    assert r["total_ht_eur"] == "9.66"
 
 
 def test_remise_et_devise_via_le_serveur():
     s = create_server()
     r = payload(call(s, "appliquer_remise", {"amount_eur": 8.9, "percent": 20}))
-    assert r["final_eur"] in (7.12, "7.12")
+    assert r["final_eur"] == "7.12"
     c = payload(call(s, "convertir_devise", {"amount": 100, "from_currency": "EUR",
                                              "to_currency": "CHF"}))
-    assert c["converted"] in (94.0, "94.00")
+    assert c["converted"] == "94.00"
 
 
 def test_erreur_metier_explicite():
