@@ -2,6 +2,7 @@
 #   docker compose run --rm ingest      indexe le corpus (une fois)
 #   docker compose run --rm agent       CLI interactive (lance son propre serveur MCP)
 #   docker compose run --rm -T mcp      serveur MCP seul, en stdio
+#   docker compose run --rm --service-ports web   interface web sur http://127.0.0.1:8000
 services:
   ingest:
     build: .
@@ -21,6 +22,20 @@ services:
     command: ["python", "-m", "src.agent"]
     stdin_open: true
     tty: true
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - index:/app/data/index
+
+  web:
+    build: .
+    image: transalpes-assistant:local
+    profiles: [outils]
+    # Dans le conteneur on écoute sur toutes les interfaces ; la publication reste locale.
+    command: ["python", "-m", "src.web", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "127.0.0.1:8000:8000"
     env_file:
       - path: .env
         required: false
