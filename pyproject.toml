@@ -9,6 +9,7 @@ dependencies = [
     "mcp>=1.2,<2",
     "openai>=3.66.0",
     "pydantic-settings>=2.6",
+    "pypdf>=7.3.1",
     "qdrant-client>=1.20.0",
     "starlette>=1.10.0",
     "uvicorn>=0.56.0",
