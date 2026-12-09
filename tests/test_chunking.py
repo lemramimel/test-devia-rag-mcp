@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+
 from src.rag.chunking import EXCLUDED_FILES, Chunk, chunk_corpus, chunk_markdown
 
 CORPUS = Path(__file__).resolve().parent.parent / "corpus"
@@ -66,7 +67,9 @@ PHRASE = "Le colis est pris en charge puis acheminé jusqu'à la plateforme. "
 
 
 def _long_document() -> str:
-    return "# Long\n\n## Section\n\n" + "\n\n".join(PHRASE * 3 for _ in range(12))
+    # Chaque paragraphe se termine par un repère unique, pour repérer un éventuel chevauchement.
+    paragraphes = [f"{PHRASE * 3}Fin du bloc numéro {i}." for i in range(12)]
+    return "# Long\n\n## Section\n\n" + "\n\n".join(paragraphes)
 
 
 def test_repli_par_taille_aucun_chunk_ne_depasse_le_maximum():
