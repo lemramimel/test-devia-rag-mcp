@@ -9,6 +9,8 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from pydantic import BaseModel
 
+from mcp_server.errors import ToolInputError
+
 CENT = Decimal("0.01")
 
 # Grille hors taxes : bornes hautes (kg, incluses) et prix par zone 1 à 4.
@@ -41,10 +43,6 @@ TAUX_PAR_EUR: dict[str, Decimal] = {
     "NOK": Decimal("11.70"),
     "USD": Decimal("1.08"),
 }
-
-
-class ToolInputError(ValueError):
-    """Entrée refusée : le message est destiné au LLM et dit quoi corriger."""
 
 
 class ShippingQuote(BaseModel):

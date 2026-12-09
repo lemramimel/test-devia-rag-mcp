@@ -12,7 +12,14 @@ from mcp.server.fastmcp.exceptions import ToolError
 from mcp_server import pricing
 from mcp_server.server import create_server
 
-OUTILS = {"calculer_frais_expedition", "appliquer_remise", "convertir_devise"}
+OUTILS = {
+    "calculer_frais_expedition",
+    "appliquer_remise",
+    "convertir_devise",
+    "statut_commande",
+    "commandes_en_retard",
+    "rechercher_commandes_client",
+}
 
 
 def call(server, name, args):
