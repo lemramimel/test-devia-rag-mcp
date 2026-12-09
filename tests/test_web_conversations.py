@@ -1,0 +1,288 @@
+"""API des conversations et barre latérale : stockage côté serveur, page repliable."""
+
+import json
+import re
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import pytest
+from starlette.testclient import TestClient
+
+from src.agent.loop import AgentResult, ToolTrace
+from src.config import load_settings
+from src.web.app import create_app as _create_app
+from src.web.store import MAX_CONVERSATIONS, MAX_MESSAGES_PAR_CONVERSATION
+
+ROOT = Path(__file__).resolve().parents[1]
+STATIC = ROOT / "src" / "web" / "static"
+A = "aaaaaaaa-0000-4000-8000-000000000001"
+B = "bbbbbbbb-0000-4000-8000-000000000002"
+
+RAG = json.dumps(
+    {"in_corpus": True, "sources": [{"file": "retours.md", "section": "Retours › Délais"}]}
+)
+
+
+class Agent:
+    def __init__(self):
+        self.appels = []
+
+    async def run(self, question, history=None):
+        self.appels.append((question, history))
+        return AgentResult(
+            answer=f"**réponse** à {question}",
+            trace=[ToolTrace("rechercher_corpus", {"question": question}, 0.2, True, result=RAG)],
+        )
+
+
+def reglages(monkeypatch, chemin=":memory:"):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
+    monkeypatch.setenv("WEB_DB_PATH", str(chemin))
+    return load_settings(env_file=None)
+
+
+def fabrique_pour(agent):
+    @asynccontextmanager
+    async def fabrique(settings, on_trace):
+        yield agent
+
+    return fabrique
+
+
+@pytest.fixture
+def agent():
+    return Agent()
+
+
+@pytest.fixture
+def client(monkeypatch, agent):
+    app = _create_app(reglages(monkeypatch), fabrique_pour(agent), extra_hosts=["testserver"])
+    with TestClient(app) as c:
+        yield c
+
+
+def chat(client, question="Quel délai ?", cid=A):
+    return client.post("/api/chat", json={"question": question, "conversation_id": cid})
+
+
+# --- Création et lecture -----------------------------------------------------------------
+
+
+def test_la_liste_est_vide_au_depart(client):
+    r = client.get("/api/conversations")
+    assert r.status_code == 200 and r.json() == []
+
+
+def test_la_premiere_question_cree_la_conversation(client):
+    corps = chat(client).json()
+    assert corps["conversation_id"] == A and corps["title"] == "Quel délai ?"
+    [c] = client.get("/api/conversations").json()
+    assert c["id"] == A and c["title"] == "Quel délai ?" and c["updated_at"]
+
+
+def test_ouvrir_une_conversation_restitue_messages_sources_et_trace(client):
+    chat(client)
+    conv = client.get(f"/api/conversations/{A}").json()
+    assert conv["id"] == A and conv["title"] == "Quel délai ?"
+    utilisateur, assistant = conv["messages"]
+    assert utilisateur["role"] == "user" and utilisateur["content"] == "Quel délai ?"
+    assert assistant["role"] == "assistant"
+    assert assistant["content"] == "**réponse** à Quel délai ?"
+    assert assistant["blocks"][0]["inline"][0] == {"t": "b", "v": "réponse"}
+    assert assistant["sources"] == [{"file": "retours.md", "section": "Retours › Délais"}]
+    assert assistant["trace"][0]["name"] == "rechercher_corpus"
+    assert "result" not in assistant["trace"][0] and "SECRET" not in json.dumps(conv)
+
+
+def test_conversation_inconnue_ou_identifiant_invalide(client):
+    assert client.get(f"/api/conversations/{A}").status_code == 404
+    assert client.get("/api/conversations/..%2F..%2Fetc").status_code in (404, 422)
+    assert client.get("/api/conversations/a'b").status_code == 422
+    assert client.patch(f"/api/conversations/{A}", json={"title": "x"}).status_code == 404
+    assert client.delete(f"/api/conversations/{A}").status_code == 404
+
+
+# --- Historique repris depuis la base -------------------------------------------------------
+
+
+def test_l_agent_reprend_l_historique_relu_en_base(client, agent):
+    chat(client, "première")
+    chat(client, "seconde")
+    historique = agent.appels[1][1]
+    assert [m["content"] for m in historique] == ["première", "**réponse** à première"]
+    assert all(set(m) == {"role", "content"} for m in historique)
+
+
+def test_deux_conversations_restent_separees(client, agent):
+    chat(client, "a", cid=A)
+    chat(client, "b", cid=B)
+    assert agent.appels[1][1] in (None, [])
+    assert len(client.get("/api/conversations").json()) == 2
+
+
+def test_les_conversations_survivent_a_un_redemarrage(monkeypatch, tmp_path):
+    chemin = tmp_path / "web" / "c.db"
+    agent1 = Agent()
+    app1 = _create_app(
+        reglages(monkeypatch, chemin), fabrique_pour(agent1), extra_hosts=["testserver"]
+    )
+    with TestClient(app1) as c:
+        chat(c, "avant")
+    agent2 = Agent()
+    app2 = _create_app(
+        reglages(monkeypatch, chemin), fabrique_pour(agent2), extra_hosts=["testserver"]
+    )
+    with TestClient(app2) as c:
+        assert [x["id"] for x in c.get("/api/conversations").json()] == [A]
+        chat(c, "après")
+    assert [m["content"] for m in agent2.appels[0][1]] == ["avant", "**réponse** à avant"]
+
+
+def test_une_erreur_de_l_agent_ne_stocke_rien(monkeypatch):
+    class Casse:
+        async def run(self, question, history=None):
+            raise RuntimeError("boom")
+
+    app = _create_app(reglages(monkeypatch), fabrique_pour(Casse()), extra_hosts=["testserver"])
+    with TestClient(app) as c:
+        assert chat(c).status_code == 500
+        assert c.get("/api/conversations").json() == []
+
+
+# --- Renommer et supprimer ------------------------------------------------------------------
+
+
+def test_renommer(client):
+    chat(client)
+    r = client.patch(f"/api/conversations/{A}", json={"title": "  Retours colis "})
+    assert r.status_code == 200 and r.json() == {"id": A, "title": "Retours colis"}
+    assert client.get("/api/conversations").json()[0]["title"] == "Retours colis"
+    assert chat(client, "suite").json()["title"] == "Retours colis"
+
+
+@pytest.mark.parametrize(
+    "corps", [{}, {"title": ""}, {"title": "   "}, {"title": 5}, {"title": "x" * 500}, []]
+)
+def test_renommer_refuse_les_titres_invalides(client, corps):
+    chat(client)
+    r = client.patch(f"/api/conversations/{A}", json=corps)
+    assert r.status_code in (200, 422)
+    if corps == {"title": "x" * 500}:
+        assert len(r.json()["title"]) <= 80
+    else:
+        assert r.status_code == 422 and r.json()["error"]
+
+
+def test_supprimer(client):
+    chat(client)
+    chat(client, cid=B)
+    assert client.delete(f"/api/conversations/{A}").status_code == 204
+    assert [c["id"] for c in client.get("/api/conversations").json()] == [B]
+    assert client.get(f"/api/conversations/{A}").status_code == 404
+
+
+def test_question_apres_suppression_repart_d_une_conversation_neuve(client, agent):
+    chat(client, "ancienne")
+    client.delete(f"/api/conversations/{A}")
+    chat(client, "neuve")
+    assert agent.appels[1][1] in (None, [])
+
+
+# --- Bornes -------------------------------------------------------------------------------
+
+
+def test_limite_de_conversations_donne_409_lisible(client):
+    for i in range(MAX_CONVERSATIONS):
+        assert chat(client, "q", cid=f"{i:08d}-0000-4000-8000-000000000000").status_code == 200
+    r = chat(client, "q", cid="ffffffff-0000-4000-8000-000000000000")
+    assert r.status_code == 409 and "supprimez" in r.json()["error"].lower()
+    assert chat(client, "q", cid="00000000-0000-4000-8000-000000000000").status_code == 200
+
+
+def test_conversation_pleine_donne_409(client):
+    for _ in range(MAX_MESSAGES_PAR_CONVERSATION // 2):
+        assert chat(client).status_code == 200
+    r = chat(client)
+    assert r.status_code == 409 and "nouvelle conversation" in r.json()["error"].lower()
+
+
+def test_conversation_supprimee_pendant_le_tour_donne_404_sans_rien_stocker(monkeypatch):
+    holder = {}
+
+    class Supprimeur:
+        async def run(self, question, history=None):
+            if question == "second":
+                holder["app"].state.store.delete(A)  # supprimée pendant que l'agent travaille
+            return AgentResult(answer="ok")
+
+    app = _create_app(
+        reglages(monkeypatch), fabrique_pour(Supprimeur()), extra_hosts=["testserver"]
+    )
+    holder["app"] = app
+    with TestClient(app) as c:
+        assert chat(c, "premier").status_code == 200
+        r = chat(c, "second")
+        assert r.status_code == 404 and "supprimée" in r.json()["error"]
+        assert c.get("/api/conversations").json() == []
+
+
+# --- Garde-fous des routes qui modifient ------------------------------------------------------
+
+
+def test_modifications_refusees_depuis_une_origine_etrangere(client):
+    chat(client)
+    evil = {"origin": "https://evil.example"}
+    assert (
+        client.patch(f"/api/conversations/{A}", json={"title": "x"}, headers=evil).status_code
+        == 403
+    )
+    assert client.delete(f"/api/conversations/{A}", headers=evil).status_code == 403
+    assert client.get(f"/api/conversations/{A}").status_code == 200
+
+
+def test_renommer_exige_du_json(client):
+    chat(client)
+    r = client.patch(
+        f"/api/conversations/{A}", content=b'{"title":"x"}', headers={"content-type": "text/plain"}
+    )
+    assert r.status_code == 415
+
+
+def test_les_reponses_des_conversations_ne_sont_pas_mises_en_cache(client):
+    chat(client)
+    for r in (client.get("/api/conversations"), client.get(f"/api/conversations/{A}")):
+        assert r.headers["cache-control"] == "no-store"
+
+
+# --- Barre latérale (structure de la page) ---------------------------------------------------
+
+
+def test_la_page_a_une_barre_laterale_repliable_et_accessible():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert re.search(r"<aside\b[^>]*id=\"barre\"", html)
+    assert re.search(r"<nav\b[^>]*aria-label=\"Conversations\"", html)
+    bouton = re.search(r"<button\b[^>]*id=\"bascule-barre\"[^>]*>", html).group(0)
+    assert (
+        'aria-controls="barre"' in bouton and "aria-expanded" in bouton and "aria-label" in bouton
+    )
+    assert 'id="nouvelle"' in html and "Nouvelle conversation" in html
+
+
+def test_le_script_gere_l_historique_sans_html_brut():
+    js = (STATIC / "app.js").read_text(encoding="utf-8")
+    for interdit in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write"):
+        assert interdit not in js
+    for attendu in ("/api/conversations", "PATCH", "DELETE", "localStorage", "aria-expanded"):
+        assert attendu in js
+
+
+def test_la_barre_latérale_devient_un_tiroir_sur_mobile():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    aside = re.search(r"<aside\b[^>]*>", html).group(0)
+    assert "fixed" in aside and "md:static" in aside
+    assert 'id="fond-barre"' in html  # voile derrière le tiroir
+
+
+def test_aucune_icone_ni_police_externe_ajoutee():
+    html = (STATIC / "index.html").read_text(encoding="utf-8")
+    assert not re.findall(r"https?://(?!www\.w3\.org/2000/svg)", html)

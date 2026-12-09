@@ -160,7 +160,7 @@ def test_l_api_renvoie_les_blocs_en_plus_du_texte(monkeypatch):
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-test")
     app = create_app(load_settings(env_file=None), fabrique, extra_hosts=["testserver"])
     with TestClient(app) as c:
-        corps = c.post("/api/chat", json={"question": "q", "session_id": "sess-0001-xxxx"}).json()
+        corps = c.post("/api/chat", json={"question": "q", "conversation_id": "s-0001-xxxx"}).json()
     assert corps["answer"] == "- **A** : b"
     assert corps["blocks"][0]["type"] == "ul"
     assert corps["blocks"][0]["items"][0][0] == {"t": "b", "v": "A"}

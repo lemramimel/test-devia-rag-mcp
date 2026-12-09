@@ -11,7 +11,7 @@ from starlette.testclient import TestClient
 from src.agent.loop import AgentError, AgentResult, ToolTrace
 from src.config import load_settings
 from src.rag.errors import RagError
-from src.web.app import MAX_QUESTION_CHARS, MAX_SESSIONS
+from src.web.app import MAX_QUESTION_CHARS
 from src.web.app import create_app as _create_app
 
 
@@ -81,7 +81,7 @@ def client(monkeypatch, agent):
 
 
 def poster(client, question="Bonjour", session=SID, **kw):
-    return client.post("/api/chat", json={"question": question, "session_id": session, **kw})
+    return client.post("/api/chat", json={"question": question, "conversation_id": session, **kw})
 
 
 # --- Page et ressources statiques ------------------------------------------------------
@@ -261,24 +261,17 @@ def test_le_serveur_n_accepte_pas_d_historique_du_client(client, agent):
     assert agent.appels[0][1] in (None, [])
 
 
-def test_les_sessions_anciennes_sont_oubliees(client, agent):
-    for i in range(MAX_SESSIONS + 1):
-        poster(client, "q", session=f"{i:08d}-0000-4000-8000-000000000000")
-    poster(client, "retour", session="00000000-0000-4000-8000-000000000000")
-    assert agent.appels[-1][1] in (None, [])
-
-
 @pytest.mark.parametrize(
     "corps",
     [
         {},
-        {"question": "", "session_id": SID},
-        {"question": "   ", "session_id": SID},
-        {"question": 42, "session_id": SID},
-        {"question": "x" * (MAX_QUESTION_CHARS + 1), "session_id": SID},
+        {"question": "", "conversation_id": SID},
+        {"question": "   ", "conversation_id": SID},
+        {"question": 42, "conversation_id": SID},
+        {"question": "x" * (MAX_QUESTION_CHARS + 1), "conversation_id": SID},
         {"question": "ok"},
-        {"question": "ok", "session_id": "../../etc/passwd"},
-        {"question": "ok", "session_id": 7},
+        {"question": "ok", "conversation_id": "../../etc/passwd"},
+        {"question": "ok", "conversation_id": 7},
     ],
 )
 def test_requete_invalide_refusee_sans_appeler_l_agent(client, agent, corps):
@@ -381,7 +374,7 @@ def _poster_brut(client, contenu, type_contenu="application/json", **en_tetes):
     )
 
 
-VALIDE = json.dumps({"question": "ok", "session_id": SID})
+VALIDE = json.dumps({"question": "ok", "conversation_id": SID})
 
 
 def test_content_type_json_obligatoire_contre_les_requetes_croisees(client, agent):
@@ -404,7 +397,7 @@ def test_origine_etrangere_refusee_origine_locale_acceptee(client, agent):
 
 
 def test_corps_trop_volumineux_refuse_avant_lecture_complete(client, agent):
-    r = _poster_brut(client, json.dumps({"question": "x" * 1_000_000, "session_id": SID}))
+    r = _poster_brut(client, json.dumps({"question": "x" * 1_000_000, "conversation_id": SID}))
     assert r.status_code == 413 and agent.appels == []
 
 
@@ -437,19 +430,6 @@ def test_historique_borne_a_la_fin_de_la_conversation(client, agent):
     transmis = agent.appels[-1][1]
     assert len(transmis) <= MAX_MESSAGES_PAR_SESSION
     assert transmis[-1]["content"] == f"réponse {MAX_MESSAGES_PAR_SESSION - 1}"
-
-
-def test_une_session_active_n_est_pas_evincee_avant_une_plus_ancienne(client, agent):
-    def sid(i):
-        return f"{i:08d}-0000-4000-8000-000000000000"
-
-    poster(client, "garder", session=sid(0))
-    for i in range(1, MAX_SESSIONS):
-        poster(client, "q", session=sid(i))
-    poster(client, "actif", session=sid(0))  # sid(0) redevient la plus récente
-    poster(client, "q", session=sid(MAX_SESSIONS))  # évince la plus ancienne : sid(1)
-    poster(client, "suite", session=sid(0))
-    assert [m["content"] for m in agent.appels[-1][1]][0] == "garder"
 
 
 def test_sources_ignorees_si_le_rag_dit_hors_corpus(client, agent):
@@ -588,7 +568,9 @@ def test_les_questions_sont_traitees_une_a_la_fois_et_la_file_est_bornee(monkeyp
             transport = httpx.ASGITransport(app=app)
             async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as c:
                 requetes = [
-                    c.post("/api/chat", json={"question": "q", "session_id": f"sess-{i:04d}-xxxx"})
+                    c.post(
+                        "/api/chat", json={"question": "q", "conversation_id": f"s-{i:04d}-xxxx"}
+                    )
                     for i in range(MAX_ATTENTE + 3)
                 ]
                 return await asyncio.gather(*requetes)
@@ -661,7 +643,7 @@ def test_hotes_locaux_et_hote_supplementaire(monkeypatch, agent):
     with TestClient(app, base_url="http://127.0.0.1:8000") as c:
         r = c.post(
             "/api/chat",
-            json={"question": "q", "session_id": SID},
+            json={"question": "q", "conversation_id": SID},
             headers={"origin": "http://127.0.0.1:8000"},
         )
         assert r.status_code == 200
@@ -717,14 +699,16 @@ def test_la_file_est_liberee_apres_une_erreur_et_un_refus_429(monkeypatch):
             async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as c:
                 lot = [
                     c.post(
-                        "/api/chat", json={"question": "boom", "session_id": f"sess-{i:04d}-xxxx"}
+                        "/api/chat", json={"question": "boom", "conversation_id": f"s-{i:04d}-xxxx"}
                     )
                     for i in range(MAX_ATTENTE + 2)
                 ]
                 await asyncio.gather(*lot)
                 # Après erreurs et refus, toute la capacité est de nouveau disponible.
                 suite = [
-                    c.post("/api/chat", json={"question": "q", "session_id": f"suit-{i:04d}-xxxx"})
+                    c.post(
+                        "/api/chat", json={"question": "q", "conversation_id": f"u-{i:04d}-xxxx"}
+                    )
                     for i in range(MAX_ATTENTE)
                 ]
                 return [r.status_code for r in await asyncio.gather(*suite)]
@@ -740,7 +724,7 @@ def test_requete_abandonnee_par_le_client_n_appelle_pas_l_agent(monkeypatch, age
         yield agent
 
     app = create_app(_settings(monkeypatch), fabrique)
-    corps = json.dumps({"question": "q", "session_id": SID}).encode()
+    corps = json.dumps({"question": "q", "conversation_id": SID}).encode()
     messages = [
         {"type": "http.request", "body": corps, "more_body": False},
         {"type": "http.disconnect"},

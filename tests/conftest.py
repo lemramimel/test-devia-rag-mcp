@@ -7,6 +7,8 @@ import unicodedata
 import zlib
 from types import SimpleNamespace
 
+import pytest
+
 from src.rag.embeddings import EmbeddingError
 
 
@@ -82,3 +84,9 @@ class FakeLLM:
             raise reply
         message = SimpleNamespace(content=reply)
         return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+
+@pytest.fixture(autouse=True)
+def _base_web_en_memoire(monkeypatch):
+    """Aucun test n'écrit la base des conversations dans le dépôt."""
+    monkeypatch.setenv("WEB_DB_PATH", ":memory:")
