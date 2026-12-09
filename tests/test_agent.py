@@ -136,7 +136,8 @@ def test_le_llm_recoit_les_outils_rag_et_mcp_cote_a_cote():
     async def scenario():
         async with McpToolset.stdio() as mcp:
             llm = ToolLLM("Bonjour")
-            await Agent(llm=llm, model="m", toolsets=[RagTool(FakeAnswerer(REGLE)), mcp]).run("Salut")
+            toolsets = [RagTool(FakeAnswerer(REGLE)), mcp]
+            await Agent(llm=llm, model="m", toolsets=toolsets).run("Salut")
             return {t["function"]["name"] for t in llm.calls[0]["tools"]}
 
     noms = asyncio.run(scenario())
@@ -190,7 +191,12 @@ def test_question_mcp_seule_via_le_serveur_lance_a_part():
     async def scenario():
         async with McpToolset.stdio() as mcp:
             llm = ToolLLM(
-                [("convertir_devise", {"amount": 100, "from_currency": "EUR", "to_currency": "CHF"})],
+                [
+                    (
+                        "convertir_devise",
+                        {"amount": 100, "from_currency": "EUR", "to_currency": "CHF"},
+                    )
+                ],
                 "100 EUR valent 94 CHF.",
             )
             res = await Agent(llm=llm, model="m", toolsets=[mcp]).run("100 EUR en CHF ?")
@@ -430,7 +436,8 @@ def lancer_cli(agent, saisies, capsys, env_ok=True, tmp_path=None):
 
 def test_cli_boucle_de_questions_et_affichage_de_la_reponse(capsys, tmp_path):
     agent = FakeAgent("Réponse A", "Réponse B")
-    code, sortie = lancer_cli(agent, ["Question 1", "Question 2", "quitter"], capsys, tmp_path=tmp_path)
+    saisies = ["Question 1", "Question 2", "quitter"]
+    code, sortie = lancer_cli(agent, saisies, capsys, tmp_path=tmp_path)
     assert code == 0
     assert agent.questions == ["Question 1", "Question 2"]
     assert "Réponse A" in sortie.out and "Réponse B" in sortie.out
