@@ -5,3 +5,11 @@ __pycache__/
 data/index/
 data/orders.db
 data/web/
+
+# Outillage local (non livré)
+.agents/
+_bmad/
+_bmad-output/
+.claude/skills/bmad*
+.claude/skills/bmod*
+.claude/settings.local.json
