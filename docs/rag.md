@@ -140,3 +140,9 @@ la recherche dense seule fait mieux que l'hybride reranké sur le MRR (0,94 cont
 réseau de plus par recherche (environ 0,9 s pour 20 candidats mesuré) ; les textes des extraits sont
 envoyés à un fournisseur tiers (pour un corpus confidentiel, désactiver avec `RERANK_MODEL=`) ; le reranker ne voit pas le seuil et peut remonter un extrait peu
 pertinent si tous le sont.
+
+## Schémas
+
+Les schémas de `docs/schemas/` sont des sources PlantUML versionnées (`*.puml`) avec leur rendu SVG.
+Pour les régénérer : `java -jar plantuml.jar -tsvg docs/schemas/*.puml` (Graphviz requis pour
+l'architecture).
