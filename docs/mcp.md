@@ -1,6 +1,6 @@
 # Serveur MCP : les trois domaines d'outils
 
-Détail des outils exposés par `mcp_server`. Lancement indépendant de l'agent : [README, section 1.4](../README.md#14-lancer-le-serveur-mcp-seul).
+Détail des outils exposés par `mcp_server`. Lancement indépendant de l'agent : [README, section 1.2](../README.md#12-lancer-le-serveur-mcp-seul).
 
 ## Serveur MCP : domaine calcul
 
@@ -69,3 +69,51 @@ calcul et de la base de commandes.
 
 Limites : dépendance à un service tiers sans garantie de disponibilité ; pas de cache ; le nettoyage
 réduit la surface d'injection sans la supprimer (voir [Protection contre l'injection de prompts](securite.md)).
+
+## Lancer le serveur et brancher un client
+
+Le serveur n'a besoin ni de l'agent, ni de clé OpenRouter, ni de `.env`.
+
+```bash
+uv run python -m mcp_server                  # serveur stdio (processus à laisser ouvert)
+uv run python -m mcp_server.seed_orders      # une fois : data/orders.db (30 commandes fictives)
+docker compose run --rm -T mcp               # idem avec Docker (base de commandes déjà générée)
+```
+
+Réglages optionnels : `MCP_TOOL_TIMEOUT_S` (délai par appel, 10 s) et `ORDERS_DB_PATH`. Pour
+brancher un client MCP quelconque, déclarer une commande stdio :
+
+```json
+{
+  "mcpServers": {
+    "transalpes": {
+      "command": "uv",
+      "args": ["run", "--directory", "/chemin/vers/le/depot", "python", "-m", "mcp_server"]
+    }
+  }
+}
+```
+
+Vérification sans agent, avec le client du SDK `mcp` (liste les 7 outils, convertit 100 EUR en CHF) :
+
+```python
+import asyncio
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+async def main():
+    params = StdioServerParameters(command="uv", args=["run", "python", "-m", "mcp_server"])
+    async with stdio_client(params) as (lecture, ecriture):
+        async with ClientSession(lecture, ecriture) as session:
+            await session.initialize()
+            print([t.name for t in (await session.list_tools()).tools])
+            r = await session.call_tool(
+                "convertir_devise", {"amount": 100, "from_currency": "EUR", "to_currency": "CHF"}
+            )
+            print(r.content[0].text)
+
+asyncio.run(main())   # à lancer depuis la racine du dépôt
+```
+
+Cet exemple a été exécuté tel quel ; la configuration JSON est générique et n'a pas été essayée
+avec un client précis.
