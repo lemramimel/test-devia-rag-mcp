@@ -5,6 +5,11 @@ interne** (RAG, avec citation des sources et refus honnête quand la réponse n'
 **outils externes** exposés par un **serveur MCP** développé ici (calcul, base de commandes, jours
 fériés). Un agent choisit la source, ou les deux, et son routage est tracé. Énoncé : `docs/enonce.pdf`.
 
+**En bref.** Socle obligatoire et pistes « pour aller plus loin » traités (7 outils MCP dans 3
+domaines, évaluation automatique, défense contre l'injection de prompts). Évaluation de l'agent :
+8 à 9 questions réussies sur 10 ; recherche : rappel@5 de 1,00 avec reranking. Limites principales
+(Q09 instable, seuil non recalibré, filtre d'injection par motifs) : [section 4.6](#46-non-atteint-ou-atteint-avec-réserve).
+
 ## Démarrage rapide
 
 Deux étapes : **indexer le corpus** (une seule fois), puis **lancer l'assistant**. Seule condition :
@@ -13,6 +18,7 @@ une clé [OpenRouter](https://openrouter.ai). Objectif : de zéro à une premiè
 réseau et OpenRouter).
 
 ```bash
+git clone https://github.com/lemramimel/test-devia-rag-mcp.git && cd test-devia-rag-mcp
 cp .env.example .env                  # puis renseigner OPENROUTER_API_KEY dans .env
 ```
 
